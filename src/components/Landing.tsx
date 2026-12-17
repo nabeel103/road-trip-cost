@@ -1,10 +1,10 @@
 "use client";
 import { CITIES, LIMITS, POPULAR_TRIPS, kmBetween, type Place } from "@/lib/data.ts";
-import type { TripInput } from "@/lib/input.ts";
+import { fromQuery, parseTripInput, type TripInput } from "@/lib/input.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { Button, Icon } from "./ui";
 import { PlaceInput } from "./PlaceInput";
-import { cityPlace, shortName } from "./format";
+import { cityPlace, localizeTrip, routeLabel, shortName } from "./format";
 import { useRecentTrips } from "./recent";
 
 // Re-mount a search box when its place changes from outside (popular trip, share link).
@@ -70,6 +70,8 @@ export function LandingForm({ trip, update, start, startPopular, title }: {
 export function LandingExtras() {
   const t = useT();
   const recent = useRecentTrips();
+  // Rebuilt from the saved link, so a trip saved on the English page reads in Urdu here too.
+  const recentLabel = (q: string) => { const p = parseTripInput(fromQuery(new URLSearchParams(q))); return p.ok ? routeLabel(t, localizeTrip(t, p.input)) : null; };
   if (!recent.length) return null;
   return (
     <section className="flex flex-col gap-3">
@@ -77,7 +79,7 @@ export function LandingExtras() {
       <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
         {recent.map((r) => (
           <a key={r.q} href={`?${r.q}`} className="rounded-2xl border border-line bg-raised p-4 flex flex-col gap-1 no-underline text-ink hover:border-brand transition">
-            <span className="font-semibold">{r.label}</span>
+            <span className="font-semibold">{recentLabel(r.q) ?? r.label}</span>
             <span className="text-sm text-muted tabular">{t.each(t.rs(r.perPerson))}</span>
           </a>
         ))}

@@ -5,7 +5,7 @@ import { DEFAULT_TRIP, fromQuery, parseTripInput, toQuery, type ErrorKey, type T
 import { repriceTrip } from "@/lib/cost.ts";
 import { LOCAL_FIELDS, type TripPlan } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
-import { cityPlace, routeLabel } from "./format";
+import { cityPlace, localizeTrip, routeLabel } from "./format";
 import { saveRecent } from "./recent";
 import { track } from "./track";
 
@@ -69,10 +69,11 @@ export function useTrip(initial?: Partial<TripInput>) {
       setScreen("error");
       return;
     }
-    setTrip(parsed.input);
+    const trip = localizeTrip(t, parsed.input); // city names in this page's language
+    setTrip(trip);
     /* eslint-enable react-hooks/set-state-in-effect */
-    calculate(parsed.input);
-  }, [calculate]);
+    calculate(trip);
+  }, [calculate, t]);
 
   return {
     screen, step, trip, plan, pick, errors,
