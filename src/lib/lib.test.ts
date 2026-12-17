@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { computeTrip, repriceTrip } from "./cost.ts";
 import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
 import { fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
-import { fuelFactorFor, planTrip, reverseRoute, MissingFuelPriceError, type RouteData } from "./trip.ts";
+import { closedPasses, fuelFactorFor, passesOn, planTrip, reverseRoute, MissingFuelPriceError, type RouteData } from "./trip.ts";
 import { bestMotorwayVia, withMotorwayOption } from "./routing.ts";
 import { incr, getJSON, setJSON } from "./store.ts";
 import { decodePolyline } from "./polyline.ts";
@@ -16,7 +16,7 @@ const P = (id: string) => cityPlace(id)!;
 const petrol: FuelPrice = { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA", sourceUrl: "" };
 const m2: TollRoad = { ref: "M-2", name: "M-2", lengthKm: 359, fares: { car: 1430, wagon: 2390 }, verifiedOn: "2026-07-06", sourceUrl: null };
 const ref: RefData = { fuel: [petrol], roads: [m2], plazas: [] };
-const base: TripInput = { from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0 };
+const base: TripInput = { from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0, hire: false, month: null };
 const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noFare: [], noRoadNames: false });
 const amounts = (lines: { category: string; amount: number }[]) => Object.fromEntries(lines.map((l) => [l.category, l.amount]));
 
@@ -238,7 +238,7 @@ test("google steps: road numbers inside turn text are found", () => {
 test("ways to save: priced with the real maths, biggest first, no road tip when tolls are incomplete", () => {
   const opt = (total: number, missing: string[] = []) => {
     const tolls = { ...noTolls(total), missing };
-    return { road: "M-2", roadName: null, minutes: 60, tolls, result: computeTrip(base, { km: 752, fuel: petrol, fuelFactor: 1, tolls }) };
+    return { road: "M-2", roadName: null, minutes: 60, tolls, passes: [], result: computeTrip(base, { km: 752, fuel: petrol, fuelFactor: 1, tolls }) };
   };
   const options = [opt(2860), opt(600)];
   const tips = waysToSave(base, options, 0);
@@ -299,6 +299,44 @@ test("store: memory fallback counts, expires and caches JSON", async () => {
 test("fuel: days since a price took effect", () => {
   assert.equal(daysSince("2026-12-01", new Date("2026-12-17T10:00:00Z")), 16);
   assert.equal(daysSince("2026-12-17", new Date("2026-12-17T10:00:00Z")), 0);
+});
+
+test("hire: a hired car adds a day rate and the driver's nights; own car adds nothing", () => {
+  const o = { km: 600, fuel: petrol, fuelFactor: 1, tolls: noTolls() };
+  const hired = computeTrip({ ...base, hire: true }, o);
+  const own = computeTrip(base, o);
+  assert.equal(hired.lines.find((l) => l.category === "hire")?.amount, 3 * 9000 + 2 * 2000); // sedan: 3 days, 2 nights
+  assert.equal(own.lines.some((l) => l.category === "hire"), false);
+  assert.equal(hired.total - own.total, 31000);
+});
+
+test("season: summer raises the typical hill hotel rate, never a rate the traveller typed or a plains trip", () => {
+  const o = { km: 600, fuel: petrol, fuelFactor: 1, tolls: noTolls() };
+  assert.equal(computeTrip({ ...base, month: 7 }, { ...o, hill: true }).rates.roomPerNight, 12200); // 9000 × 1.35, to Rs 100
+  assert.equal(computeTrip({ ...base, month: 12 }, { ...o, hill: true }).rates.roomPerNight, 9000);
+  assert.equal(computeTrip({ ...base, month: 7 }, o).rates.roomPerNight, 9000); // not a hill trip
+  assert.equal(computeTrip({ ...base, month: 7, roomRate: 7000 }, { ...o, hill: true }).rates.roomPerNight, 7000);
+  const r = planTrip({ ...base, month: 7 }, [{ km: 340, minutes: 300, line: [], steps: [] }], ref);
+  assert.equal(r.options[0].result.peakSeason, true); // Murree is in the hills
+  assert.equal(repriceTrip({ ...base, month: 1 }, r.options[0].result, r.options[0].tolls).peakSeason, false); // re-priced in the browser
+});
+
+test("passes: found on the route line, closed only outside their open months", () => {
+  const viaBabusar: LatLng[] = [[34.9, 73.65], [35.15, 74.05], [35.4, 74.3]];
+  assert.deepEqual(passesOn(viaBabusar), ["babusar"]);
+  assert.deepEqual(passesOn([[31.5, 74.3], [33.7, 73.0]]), []);
+  assert.deepEqual(closedPasses(["babusar"], 1), ["babusar"]);
+  assert.deepEqual(closedPasses(["babusar"], 7), []);
+  assert.deepEqual(closedPasses(["babusar"], null), []); // no month, no warning (the result shows the usual months)
+});
+
+test("input: hire and month survive the share link and are checked", () => {
+  const r = parseTripInput(fromQuery(new URLSearchParams(toQuery({ ...base, hire: true, month: 6 }))));
+  assert.ok(r.ok && r.input.hire === true && r.input.month === 6);
+  const plain = parseTripInput(fromQuery(new URLSearchParams(toQuery(base))));
+  assert.ok(plain.ok && plain.input.hire === false && plain.input.month === null);
+  const bad = parseTripInput({ ...base, hire: "maybe", month: 13 });
+  assert.ok(!bad.ok && bad.errors.includes("hire") && bad.errors.includes("month"));
 });
 
 test("input: a damaged share link fails with keys the screen can explain", () => {

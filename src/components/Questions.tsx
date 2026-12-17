@@ -4,10 +4,10 @@
 // 3. the stay (nights, rooms, hotel and food level: usually the biggest cost).
 // Every answer starts filled in, so "Next" alone always works.
 import { useEffect, useState, type ReactNode } from "react";
-import { VEHICLES, FUELS, LIMITS, STYLES, QUICK_TRAVELLERS, QUICK_NIGHTS, suggestedRooms, type FuelPrice, type StyleId } from "@/lib/data.ts";
+import { VEHICLES, FUELS, LIMITS, STYLES, QUICK_TRAVELLERS, QUICK_NIGHTS, HIRE_PER_DAY, MONTHS, suggestedRooms, type FuelPrice, type StyleId } from "@/lib/data.ts";
 import type { TripInput } from "@/lib/input.ts";
 import { useT } from "@/i18n/I18n.tsx";
-import { Button, Chip, Slider, Stepper } from "./ui";
+import { Button, Chip, Slider, Stepper, radioKeys } from "./ui";
 import { dateLabel, mileageHint } from "./format";
 import { QUESTIONS } from "./useTrip";
 
@@ -31,7 +31,7 @@ function useFuelPrices() {
 
 function OptionCard({ selected, onClick, className = "", children }: { selected: boolean; onClick: () => void; className?: string; children: ReactNode }) {
   return (
-    <button role="radio" aria-checked={selected} onClick={onClick}
+    <button role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} onClick={onClick}
       className={`rounded-2xl border-[1.5px] min-h-16 text-start transition ${selected ? "border-brand bg-brand-soft" : "border-line-strong bg-raised hover:border-brand"} ${className}`}>
       {children}
     </button>
@@ -85,7 +85,7 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
   return (
     <section className="flex flex-col gap-4">
       <Heading title={q.title} hint={q.hint} />
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.vehicle}>
+      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.vehicle} onKeyDown={radioKeys}>
         {VEHICLES.map((v) => (
           <OptionCard key={v.id} selected={trip.vehicle === v.id} onClick={() => update({ vehicle: v.id, mileage: v.mileage, fuel: v.fuel })} className="p-3 flex flex-col gap-0.5">
             <span className="font-semibold">{t.vehicles[v.id].name}</span>
@@ -93,6 +93,16 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
             {v.id !== "other" && <span className="text-sm tabular">{q.spec(t.kmPerL(v.mileage), t.fuels[v.fuel], v.tollClass === "wagon")}</span>}
           </OptionCard>
         ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.whose} onKeyDown={radioKeys}>
+        <OptionCard selected={!trip.hire} onClick={() => update({ hire: false })} className="p-3 flex flex-col gap-0.5">
+          <span className="font-semibold">{q.own}</span>
+          <span className="text-sm text-muted">{q.ownSub}</span>
+        </OptionCard>
+        <OptionCard selected={trip.hire} onClick={() => update({ hire: true })} className="p-3 flex flex-col gap-0.5">
+          <span className="font-semibold">{q.hire}</span>
+          <span className="text-sm text-muted tabular">{q.hireSub(t.rs(HIRE_PER_DAY[vehicle.id]))}</span>
+        </OptionCard>
       </div>
       {/* Vehicle picks set these to its usual values; the traveller can then match their own. */}
       <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-3">
@@ -115,7 +125,7 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
           </p>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.journey}>
+      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.journey} onKeyDown={radioKeys}>
         <OptionCard selected={trip.trip === "return"} onClick={() => update({ trip: "return" })} className="p-3 flex flex-col gap-0.5">
           <span className="font-semibold">{q.return}</span>
           <span className="text-sm text-muted">{q.returnSub}</span>
@@ -148,9 +158,10 @@ function TheStay({ trip, update }: { trip: TripInput; update: Update }) {
       <div className="flex flex-wrap gap-2">
         {QUICK_NIGHTS.map((n) => <Chip key={n} selected={trip.nights === n} onClick={() => update({ nights: n })}>{q.quick(n)}</Chip>)}
       </div>
+      <MonthPicker trip={trip} update={update} />
 
       <h3 className="text-lg font-semibold mt-2 mb-0">{q.styleTitle(staying)}</h3>
-      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={q.style}>
+      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={q.style} onKeyDown={radioKeys}>
         {(Object.keys(STYLES) as StyleId[]).map((k) => (
           <OptionCard key={k} selected={trip.style === k} onClick={() => update({ style: k, roomRate: null })} className="p-3 flex flex-col gap-0.5">
             <span className="font-semibold">{t.styles[k]}</span>
@@ -160,6 +171,24 @@ function TheStay({ trip, update }: { trip: TripInput; update: Update }) {
         ))}
       </div>
     </section>
+  );
+}
+
+// When they go: summer hill hotel rates and winter pass closures. Optional; "not sure" changes nothing.
+// flat: inside another card (the result's fine-tune), without its own border.
+export function MonthPicker({ trip, update, flat }: { trip: TripInput; update: Update; flat?: boolean }) {
+  const t = useT(), q = t.questions.stay;
+  const name = (m: number) => new Date(2026, m - 1, 1).toLocaleDateString(t.dateLocale, { month: "long" });
+  return (
+    <label className={`flex flex-col gap-2 ${flat ? "" : "rounded-2xl bg-raised border border-line p-4"}`}>
+      <span className="font-semibold">{q.month}</span>
+      <span className="text-sm text-muted">{q.monthHint}</span>
+      <select value={trip.month ?? ""} onChange={(e) => update({ month: e.target.value ? Number(e.target.value) : null })}
+        className="min-h-11 rounded-xl border-[1.5px] border-line-strong bg-surface px-3 font-semibold">
+        <option value="">{q.monthUnsure}</option>
+        {MONTHS.map((m) => <option key={m} value={m}>{name(m)}</option>)}
+      </select>
+    </label>
   );
 }
 

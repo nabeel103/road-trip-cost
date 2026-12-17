@@ -1,14 +1,15 @@
 "use client";
 import { useState } from "react";
-import { VEHICLES, LIMITS, FUEL_STALE_DAYS, daysSince, suggestedRooms } from "@/lib/data.ts";
-import { tripStops } from "@/lib/trip.ts";
+import { VEHICLES, LIMITS, FUEL_STALE_DAYS, SEASONAL_PASSES, daysSince, suggestedRooms } from "@/lib/data.ts";
+import { closedPasses, tripStops } from "@/lib/trip.ts";
 import { groupTolls } from "@/lib/tolls.ts";
 import { waysToSave } from "@/lib/savings.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { RouteOption, TripPlan } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
-import { BreakdownBar, Button, CostRow, Notice, Slider, Stepper, TotalCard, TrustBadge } from "./ui";
+import { BreakdownBar, Button, CostRow, Notice, Slider, Stepper, TotalCard, TrustBadge, radioKeys } from "./ui";
 import { RouteMap } from "./RouteMap";
+import { MonthPicker } from "./Questions";
 import { track } from "./track";
 import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, tollDetail } from "./format";
 
@@ -24,12 +25,12 @@ function RoutePicker({ options, pick, setPick }: { options: RouteOption[]; pick:
   return (
     <div className="flex flex-col gap-2">
       <h2 className="text-lg font-semibold m-0">{r.chooseRoad}</h2>
-      <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(220px,1fr))]" role="radiogroup" aria-label={r.route}>
+      <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(220px,1fr))]" role="radiogroup" aria-label={r.route} onKeyDown={radioKeys}>
         {options.map((o, i) => {
           const incomplete = o.tolls.missing.length > 0 || o.tolls.noRoadNames;
           const tags = [o.minutes === fastestMinutes && r.fastest, complete.length > 1 && !incomplete && o.result.total === cheapestTotal && r.cheapest].filter(Boolean);
           return (
-            <button key={`${o.road}-${i}`} role="radio" aria-checked={i === pick} onClick={() => setPick(i)}
+            <button key={`${o.road}-${i}`} role="radio" aria-checked={i === pick} tabIndex={i === pick ? 0 : -1} onClick={() => setPick(i)}
               className={`text-start rounded-2xl border-[1.5px] p-4 flex flex-col gap-1 transition ${i === pick ? "border-brand bg-brand-soft" : "border-line-strong bg-raised hover:border-brand"}`}>
               <span className="font-semibold">{roadLabel(t, o.road, o.roadName)}</span>
               <span className="text-sm text-muted tabular">{[t.rs(o.result.total), r.eachWay(t.duration(o.minutes)), ...tags].join(t.listSep)}</span>
@@ -106,6 +107,52 @@ function WaysToSave({ plan, pick, setPick, trip, edit }: { plan: TripPlan; pick:
   );
 }
 
+// Winter-closed passes on this road: a warning for the month chosen, or their usual months when none is chosen.
+function PassNotices({ passes, month }: { passes: string[]; month: number | null }) {
+  const t = useT(), r = t.result;
+  if (!passes.length) return null;
+  const monthName = (m: number) => new Date(2026, m - 1, 1).toLocaleDateString(t.dateLocale, { month: "long" });
+  const names = (ids: string[]) => ids.map((id) => t.passes[id as keyof typeof t.passes] ?? id).join(t.listSep);
+  const closed = closedPasses(passes, month);
+  if (month != null) return closed.length ? <Notice tone="danger" title={r.closedTitle}>{r.closedBody(names(closed), monthName(month))}</Notice> : null;
+  return (
+    <Notice tone="info" title={r.seasonalTitle}>
+      {passes.map((id) => {
+        const open = SEASONAL_PASSES.find((p) => p.id === id)!.openMonths;
+        return r.seasonalBody(names([id]), monthName(open[0]), monthName(open[open.length - 1]));
+      }).join(" ")}
+    </Notice>
+  );
+}
+
+// Families sharing a trip each pay for their own people. Only on this screen: it changes no figure.
+function FamilySplit({ total, travellers }: { total: number; travellers: number }) {
+  const t = useT(), r = t.result;
+  const [sizes, setSizes] = useState<number[]>([]);
+  if (travellers < 2) return null;
+  if (!sizes.length) {
+    return <Button variant="secondary" icon="plus" className="self-start" onClick={() => setSizes([Math.ceil(travellers / 2), Math.floor(travellers / 2)])}>{r.splitStart}</Button>;
+  }
+  const left = travellers - sizes.reduce((a, b) => a + b, 0);
+  return (
+    <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-3">
+      <h2 className="text-lg font-semibold m-0">{r.splitTitle}</h2>
+      <p className="text-sm text-muted m-0">{r.splitSub}</p>
+      <div className="divide-y divide-line">
+        {sizes.map((s, i) => (
+          <Stepper key={i} label={r.family(i + 1)} sub={t.rs(Math.round((total * s) / travellers))} value={s} min={1} max={s + Math.max(left, 0)}
+            onChange={(n) => setSizes(sizes.map((x, j) => (j === i ? n : x)))} />
+        ))}
+      </div>
+      {left !== 0 && <p className="text-sm m-0 text-muted" role="status">{r.unassigned(left)}</p>}
+      <div className="flex flex-wrap gap-2">
+        {left > 0 && <Button variant="quiet" icon="plus" onClick={() => setSizes([...sizes, left])}>{r.addFamily}</Button>}
+        {sizes.length > 1 && <Button variant="quiet" icon="minus" onClick={() => setSizes(sizes.slice(0, -1))}>{r.removeFamily}</Button>}
+      </div>
+    </div>
+  );
+}
+
 export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }: {
   plan: TripPlan; option: RouteOption; pick: number; setPick: (i: number) => void; trip: TripInput;
   edit: Edit; editAnswers: () => void;
@@ -147,6 +194,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
       {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
       {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}
       {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel.effectiveFrom))}</Notice>}
+      <PassNotices passes={option.passes} month={trip.month} />
 
       <div className="grid gap-6 items-start grid-cols-[repeat(auto-fit,minmax(320px,1fr))]">
         <div className="flex flex-col gap-4">
@@ -155,6 +203,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
             <Button variant="secondary" icon="link" onClick={copy}>{copied ? r.copied : r.copy}</Button>
             <span className="basis-full text-xs text-muted">{r.saved}</span>
           </TotalCard>
+          <FamilySplit total={result.total} travellers={trip.travellers} />
           <WaysToSave plan={plan} pick={pick} setPick={setPick} trip={trip} edit={edit} />
           <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-3">
             <h2 className="text-lg font-semibold m-0">{r.fineTune}</h2>
@@ -171,6 +220,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
                   value={result.rooms} min={LIMITS.rooms.min} max={trip.travellers} onChange={(n) => edit({ rooms: n === suggested ? null : n })} />
               </>
             )}
+            <MonthPicker trip={trip} update={(p) => edit(p)} flat />
             <NumberField label={r.otherCosts} sub={r.otherSub} prefix={r.currency} value={trip.extra}
               min={LIMITS.extra.min} max={LIMITS.extra.max} step={LIMITS.extra.step} onCommit={(n) => edit({ extra: Math.round(n) })} />
           </div>

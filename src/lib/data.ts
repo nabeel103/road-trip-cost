@@ -118,6 +118,27 @@ export const STYLES = {
 export type StyleId = keyof typeof STYLES;
 
 export const PARKING_PER_DAY = 300; // estimate
+
+// Hired vehicle with driver: rupees a day, before fuel and tolls (the hirer pays those, the usual deal).
+// Estimates from rent-a-car rates in Lahore and Islamabad, Dec 2026; northern-areas jeeps cost more.
+export const HIRE_PER_DAY: Record<VehicleId, number> = { small: 6000, sedan: 9000, suv: 18000, van: 14000, other: 9000 };
+export const DRIVER_PER_NIGHT = 2000; // the driver's food and stay on nights away, estimate
+
+// Hill hotels charge more in the summer holidays. Applies to the style's typical rate on trips into the hills,
+// never to a rate the traveller typed. Estimate.
+export const HILL_PEAK_MONTHS = [6, 7, 8];
+export const HILL_PEAK_FACTOR = 1.35;
+
+// Mountain passes that close in winter: a route within PASS_RADIUS_KM of one gets a warning for the months it is
+// usually shut. Opening dates move with the snow every year; these are typical months, so the warning says "usually".
+export const SEASONAL_PASSES: { id: string; lat: number; lng: number; openMonths: number[] }[] = [
+  { id: "babusar", lat: 35.1497, lng: 74.0478, openMonths: [6, 7, 8, 9, 10] },
+  { id: "shandur", lat: 36.0761, lng: 72.5428, openMonths: [6, 7, 8, 9, 10] },
+  { id: "deosai", lat: 35.0272, lng: 75.4386, openMonths: [7, 8, 9] },
+  { id: "khunjerab", lat: 36.8497, lng: 75.4278, openMonths: [4, 5, 6, 7, 8, 9, 10, 11] },
+];
+export const PASS_RADIUS_KM = 8;
+export const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 export const PEOPLE_PER_ROOM = 3;
 // The starting answer for rooms; families often share, so the traveller can change it.
 export const suggestedRooms = (travellers: number) => Math.ceil(travellers / PEOPLE_PER_ROOM);

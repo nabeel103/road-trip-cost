@@ -16,17 +16,19 @@ export type TripInput = {
   style: StyleId;
   roomRate: number | null; // rupees per room per night; null = the style's typical rate
   extra: number; // other costs the user adds, rupees
+  hire: boolean; // a hired vehicle with driver instead of their own
+  month: number | null; // 1–12, when they travel: hill hotel season and pass closures; null = not said
 };
 
 // The answers a first visit starts with; every question shows them already filled in.
 export const DEFAULT_TRIP: TripInput = {
   from: cityPlace("lahore")!, to: cityPlace("murree")!, stops: [], trip: "return", vehicle: "sedan", fuel: "petrol",
-  mileage: 12, travellers: 4, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0,
+  mileage: 12, travellers: 4, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0, hire: false, month: null,
 };
 
 export type InputError =
   | "from" | "to" | "samePlace" | "stops" | "trip" | "vehicle" | "fuel" | "mileage"
-  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "style" | "roomRate" | "extra";
+  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "style" | "roomRate" | "extra" | "hire" | "month";
 // Everything the API routes (and the browser, for "network") can report.
 export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "fuelPrice" | "badLink" | "placeNotFound" | "placesDown" | "unknown" | "network";
 
@@ -101,12 +103,17 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
   const extra = blank(raw.extra) ? 0 : int(raw.extra, L.extra.min, L.extra.max);
   if (extra == null) errors.push("extra");
 
+  const hire = blank(raw.hire) || raw.hire === false || raw.hire === "0" ? false : raw.hire === true || raw.hire === "1" ? true : null;
+  if (hire == null) errors.push("hire");
+  const month = blank(raw.month) ? null : int(raw.month, 1, 12);
+  if (!blank(raw.month) && month == null) errors.push("month");
+
   if (errors.length) return { ok: false, errors };
   return {
     ok: true,
     input: {
       from: from!, to: to!, stops: stops as Place[], trip: trip!, vehicle: vehicle!.id, fuel: fuel!, mileage: mileage!,
-      travellers: travellers!, nights: nights!, rooms, style: style!, roomRate, extra: extra!,
+      travellers: travellers!, nights: nights!, rooms, style: style!, roomRate, extra: extra!, hire: hire!, month,
     },
   };
 }
@@ -127,6 +134,8 @@ export function toQuery(i: TripInput): string {
   if (i.rooms != null) q.set("rooms", String(i.rooms));
   if (i.roomRate != null) q.set("roomRate", String(i.roomRate));
   if (i.extra) q.set("extra", String(i.extra));
+  if (i.hire) q.set("hire", "1");
+  if (i.month != null) q.set("month", String(i.month));
   return q.toString();
 }
 
