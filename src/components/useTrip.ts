@@ -1,6 +1,6 @@
 "use client";
 // Trip state machine: screens, answers, the API call and URL sync. Readable without the UI.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_TRIP, fromQuery, parseTripInput, toQuery, type ErrorKey, type TripInput } from "@/lib/input.ts";
 import { repriceTrip } from "@/lib/cost.ts";
 import { LOCAL_FIELDS, type TripPlan } from "@/lib/trip.ts";
@@ -75,23 +75,27 @@ export function useTrip(initial?: Partial<TripInput>) {
     calculate(trip);
   }, [calculate, t]);
 
+  // City names in the current language: switching language keeps this state, so names typed or loaded in the
+  // other language would otherwise stay (Urdu "لاہور" on the English planner).
+  const shown = useMemo(() => localizeTrip(t, trip), [t, trip]);
+
   return {
-    screen, step, trip, plan, pick, errors,
+    screen, step, trip: shown, plan, pick, errors,
     option: plan?.options[pick] ?? plan?.options[0],
     update,
     setPick,
-    calculate: () => calculate(trip),
+    calculate: () => calculate(shown),
     // Edits on the result screen. Price-only changes (fuel average, hotel price…) re-price instantly
     // in the browser with the same pure maths as the server; anything else asks the server quietly.
     edit: (patch: Partial<TripInput>, { save = true } = {}) => {
-      const next = { ...trip, ...patch };
+      const next = { ...shown, ...patch };
       setTrip(next);
       if (!isLocal(patch) || !plan) { calculate(next, true); return; }
       setPlan({ ...plan, input: next, options: plan.options.map((o) => ({ ...o, result: repriceTrip(next, o.result, o.tolls) })) });
       if (save) saveToUrl(next);
     },
     start: (patch: Partial<TripInput> = {}) => { update(patch); setStep(0); setScreen("questions"); },
-    next: () => (step < QUESTIONS - 1 ? setStep(step + 1) : calculate(trip)),
+    next: () => (step < QUESTIONS - 1 ? setStep(step + 1) : calculate(shown)),
     back: () => (step === 0 ? setScreen("landing") : setStep(step - 1)),
     editAnswers: () => { setStep(0); setScreen("questions"); },
     home: () => setScreen("landing"),

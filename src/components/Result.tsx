@@ -175,7 +175,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
     <div className="enter basis-full min-w-0 flex flex-col gap-6">
       <div className="flex flex-wrap justify-between items-end gap-3">
         <div>
-          <h1 className="font-display text-[32px] leading-[38px] font-semibold m-0">{plan.places.join(t.routeJoin)}</h1>
+          <h1 className="font-display text-[32px] leading-[38px] font-semibold m-0">{route}</h1>
           <p className="text-muted m-0">
             {r.tripLine({ isReturn: legs === 2, km: t.km(result.km), people: t.people(trip.travellers), nights: t.nightsLabel(trip.nights), vehicle: t.vehicles[vehicle.id].name })}
           </p>

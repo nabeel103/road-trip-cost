@@ -8,7 +8,7 @@ import { cityPlace, localizeTrip, routeLabel, shortName } from "./format";
 import { useRecentTrips } from "./recent";
 
 // Re-mount a search box when its place changes from outside (popular trip, share link).
-const placeKey = (p: Place) => `${p.lat},${p.lng}`;
+const placeKey = (p: Place) => `${p.lat},${p.lng},${p.name}`; // name too: it changes with the language
 
 export function LandingForm({ trip, update, start, startPopular, title }: {
   trip: TripInput; update: (p: Partial<TripInput>) => void; start: () => void; startPopular: (p: Partial<TripInput>) => void;
