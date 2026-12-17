@@ -1,0 +1,140 @@
+// Domain types and fixed catalogue (cities, vehicles, trip styles). Pure: no I/O.
+// Changing figures (fuel prices, tolls) are loaded by the adapter in refdata.ts.
+
+export type VehicleClass = "car" | "wagon";
+export type FuelType = "petrol" | "diesel";
+export const FUELS: FuelType[] = ["petrol", "diesel"];
+
+// Any point the user picks (Google place or a listed city).
+export type Place = { name: string; lat: number; lng: number };
+export type City = Place & { id: string; hill?: boolean };
+
+// Rough box around Pakistan; points outside are rejected.
+export const PK_BOUNDS = { minLat: 23.5, maxLat: 37.2, minLng: 60.8, maxLng: 77.9 };
+const HILL_RADIUS_KM = 30;
+const NORTHERN_AREAS_LAT = 34.5; // north of this (Swat, Naran, Gilgit-Baltistan…) is mountain driving
+
+export const kmBetween = (a: Place, b: Place) => {
+  const k = Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
+  return Math.hypot(a.lat - b.lat, (a.lng - b.lng) * k) * 111.32;
+};
+
+// ponytail: proximity to listed hill towns + a latitude line; use an elevation API if this misjudges places.
+export const isHill = (p: Place) => p.lat >= NORTHERN_AREAS_LAT || CITIES.some((c) => c.hill && kmBetween(c, p) <= HILL_RADIUS_KM);
+
+export const cityPlace = (id: string): Place | undefined => {
+  const c = CITIES.find((x) => x.id === id);
+  return c && { name: c.name, lat: c.lat, lng: c.lng };
+};
+
+export type VehicleId = "small" | "sedan" | "suv" | "van" | "other";
+export type Vehicle = { id: VehicleId; mileage: number; fuel: FuelType; tollClass: VehicleClass };
+
+export type FuelPrice = { fuel: FuelType; price: number; effectiveFrom: string; source: string; sourceUrl: string };
+
+// A motorway is a closed system: you pay by distance between entry and exit.
+// MVP: fare = per-km rate (full fare ÷ length) × km driven on it, capped at the full fare.
+export type TollRoad = {
+  ref: string; // as it appears in route data, e.g. "M-2"
+  name: string;
+  lengthKm: number;
+  fares: Partial<Record<VehicleClass, number>>; // full-length M-Tag fare
+  verifiedOn: string | null;
+  sourceUrl: string | null;
+};
+
+// A barrier plaza charges a fixed amount each time you pass (GT Road / N-5 style).
+export type TollPlaza = {
+  id: string;
+  name: string;
+  road: string;
+  lat: number;
+  lng: number;
+  headingDeg: number | null; // null = charges both directions
+  axisDeg: number | null; // direction the plaza's road runs, 0–180°; null = unknown (any heading counts)
+  fares: Partial<Record<VehicleClass, number>>;
+  verifiedOn: string | null;
+  sourceUrl: string | null;
+};
+
+export type RefData = { fuel: FuelPrice[]; roads: TollRoad[]; plazas: TollPlaza[] };
+
+// City centres; routing snaps them to the nearest road.
+export const CITIES: City[] = [
+  { id: "lahore", name: "Lahore", lat: 31.5204, lng: 74.3587 },
+  { id: "islamabad", name: "Islamabad", lat: 33.6844, lng: 73.0479 },
+  { id: "rawalpindi", name: "Rawalpindi", lat: 33.5651, lng: 73.0169 },
+  { id: "karachi", name: "Karachi", lat: 24.8607, lng: 67.0011 },
+  { id: "hyderabad", name: "Hyderabad", lat: 25.396, lng: 68.3578 },
+  { id: "faisalabad", name: "Faisalabad", lat: 31.4504, lng: 73.135 },
+  { id: "multan", name: "Multan", lat: 30.1575, lng: 71.5249 },
+  { id: "peshawar", name: "Peshawar", lat: 34.0151, lng: 71.5249 },
+  { id: "gujranwala", name: "Gujranwala", lat: 32.1877, lng: 74.1945 },
+  { id: "sialkot", name: "Sialkot", lat: 32.4945, lng: 74.5229 },
+  { id: "sargodha", name: "Sargodha", lat: 32.0836, lng: 72.6711 },
+  { id: "bahawalpur", name: "Bahawalpur", lat: 29.3956, lng: 71.6836 },
+  { id: "sukkur", name: "Sukkur", lat: 27.7052, lng: 68.8574 },
+  { id: "quetta", name: "Quetta", lat: 30.1798, lng: 66.975 },
+  { id: "abbottabad", name: "Abbottabad", lat: 34.1688, lng: 73.2215, hill: true },
+  { id: "murree", name: "Murree", lat: 33.907, lng: 73.3943, hill: true },
+  { id: "naran", name: "Naran", lat: 34.909, lng: 73.651, hill: true },
+  { id: "swat", name: "Swat (Mingora)", lat: 34.7795, lng: 72.36, hill: true },
+  { id: "chitral", name: "Chitral", lat: 35.8518, lng: 71.7864, hill: true },
+  { id: "gilgit", name: "Gilgit", lat: 35.9208, lng: 74.308, hill: true },
+  { id: "hunza", name: "Hunza (Karimabad)", lat: 36.3167, lng: 74.665, hill: true },
+  { id: "skardu", name: "Skardu", lat: 35.2971, lng: 75.6333, hill: true },
+];
+
+// Names and examples are display text: they live in src/i18n, keyed by id.
+export const VEHICLES: Vehicle[] = [
+  { id: "small", mileage: 18, fuel: "petrol", tollClass: "car" },
+  { id: "sedan", mileage: 12, fuel: "petrol", tollClass: "car" },
+  // Common for the northern areas; diesel, and NHA charges jeeps the car rate.
+  { id: "suv", mileage: 9, fuel: "diesel", tollClass: "car" },
+  { id: "van", mileage: 9, fuel: "petrol", tollClass: "wagon" },
+  // Anything not listed: the traveller sets fuel and average; tolls at the car rate (the commonest class).
+  { id: "other", mileage: 12, fuel: "petrol", tollClass: "car" },
+];
+
+// Every allowed answer. Server validation (input.ts), counters, sliders and tips all read these.
+export const LIMITS = {
+  travellers: { min: 1, max: 20 },
+  nights: { min: 0, max: 30 },
+  rooms: { min: 1, max: 20 },
+  stops: { max: 3 },
+  mileage: { min: 3, max: 40, step: 0.5 }, // km per litre
+  roomRate: { min: 1000, max: 100_000 }, // rupees per room per night; a share link may carry any of this
+  roomRateSlider: { min: 2000, max: 50_000, step: 500 }, // the typical range the slider shows
+  extra: { min: 0, max: 10_000_000, step: 500 }, // rupees
+} as const;
+
+export const STYLES = {
+  eco: { foodPerPersonDay: 1200, roomPerNight: 5000 },
+  std: { foodPerPersonDay: 2000, roomPerNight: 9000 },
+  cmf: { foodPerPersonDay: 3500, roomPerNight: 16000 },
+} as const;
+export type StyleId = keyof typeof STYLES;
+
+export const PARKING_PER_DAY = 300; // estimate
+export const PEOPLE_PER_ROOM = 3;
+// The starting answer for rooms; families often share, so the traveller can change it.
+export const suggestedRooms = (travellers: number) => Math.ceil(travellers / PEOPLE_PER_ROOM);
+export const HILL_FUEL_FACTOR = 1.15; // estimate: climbing uses more fuel
+
+// Quick picks on the questions screen (labels in src/i18n).
+export const QUICK_TRAVELLERS = [2, 4, 6, 10];
+export const QUICK_NIGHTS = [0, 2, 3, 7];
+
+// One-tap trips on the planner, by city id.
+export const POPULAR_TRIPS: { from: string; to: string; nights: number }[] = [
+  { from: "lahore", to: "murree", nights: 2 },
+  { from: "lahore", to: "islamabad", nights: 1 },
+  { from: "islamabad", to: "naran", nights: 2 },
+  { from: "islamabad", to: "swat", nights: 2 },
+  { from: "karachi", to: "hyderabad", nights: 0 },
+  { from: "lahore", to: "hunza", nights: 4 },
+];
+
+// Destinations the intro headline rotates through, by city id.
+export const INTRO_DESTINATIONS = ["murree", "naran", "hunza", "swat", "islamabad"];
+

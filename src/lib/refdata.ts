@@ -1,0 +1,80 @@
+// Adapter: loads changing reference figures (fuel prices, tolls).
+// From Supabase when SUPABASE_URL and SUPABASE_ANON_KEY are set (edit rows in the table editor), otherwise SEED.
+// Converts Supabase's snake_case rows into domain types here, so row shapes never leak inward.
+import type { FuelType, RefData, TollRoad, VehicleClass } from "./data.ts";
+import plazaSeed from "./plazas.seed.json" with { type: "json" };
+
+// July 10, 2026 car rates. verifiedOn is set only when two independent reports state the figure as a car rate;
+// the NHA site blocks automated access, so check against the notification when it is available.
+// Lengths: Wikipedia "Motorways of Pakistan" (M-2 uses its tolled length, 1,430 ÷ Rs 3.98/km).
+const JULY_2026 = "https://www.pakwheels.com/blog/nha-revised-motorway-toll-rates-pakistan-2026/";
+const motorway = (ref: string, name: string, lengthKm: number, car: number, verified: boolean, wagon?: number): TollRoad => ({
+  ref, name, lengthKm, fares: { car, ...(wagon && { wagon }) }, verifiedOn: verified ? "2026-07-10" : null, sourceUrl: JULY_2026,
+});
+const BARRIER_CAR_FARE = 100; // national highway barrier plaza, July 2026 (reported, not yet per-plaza verified)
+
+const SEED: RefData = {
+  fuel: [
+    { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA (as reported)", sourceUrl: "https://www.brecorder.com/news/40453195" },
+    { fuel: "diesel", price: 341, effectiveFrom: "2026-12-08", source: "OGRA (as reported)", sourceUrl: "https://pkrevenue.com/petrol-price-pakistan-december-8-2026/" },
+  ],
+  roads: [
+    { ...motorway("M-2", "M-2 Lahore–Islamabad Motorway", 359, 1430, true, 2390), sourceUrl: "https://www.dawn.com/news/2013174" }, // Dawn + PakWheels
+    motorway("M-1", "M-1 Islamabad–Peshawar Motorway", 155, 700, true),
+    motorway("M-3", "M-3 Lahore–Abdul Hakeem Motorway", 230, 1000, true),
+    motorway("M-4", "M-4 Pindi Bhattian–Multan Motorway", 309, 1350, true),
+    motorway("M-5", "M-5 Multan–Sukkur Motorway", 392, 1500, true),
+    motorway("M-14", "M-14 Hakla–D.I. Khan Motorway", 285, 800, false),
+  ],
+  // Barrier plaza locations from OpenStreetMap (scripts/sync-osm-plazas.mjs), standard rate, estimates.
+  plazas: plazaSeed.map((p) => ({ ...p, axisDeg: p.axisDeg ?? null, headingDeg: null, fares: { car: BARRIER_CAR_FARE }, verifiedOn: null, sourceUrl: `https://www.openstreetmap.org/node/${p.id.slice(4)}` })),
+};
+
+type FuelRow = { fuel_type: FuelType; price_per_l: number | string; effective_from: string; source: string; source_url: string };
+type Fares = { car_fare: number | string | null; wagon_fare: number | string | null };
+type RoadRow = Fares & { ref: string; name: string; length_km: number | string; verified_on: string | null; source_url: string | null };
+type PlazaRow = Fares & { id: string; name: string; road: string; lat: number | string; lng: number | string; heading_deg: number | string | null; axis_deg: number | string | null; verified_on: string | null; source_url: string | null; active: boolean };
+
+const fares = (r: Fares): Partial<Record<VehicleClass, number>> => ({
+  ...(r.car_fare != null && { car: Number(r.car_fare) }),
+  ...(r.wagon_fare != null && { wagon: Number(r.wagon_fare) }),
+});
+
+export class RefDataError extends Error {}
+
+export async function getRefData(): Promise<RefData> {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_ANON_KEY;
+  if (!url || !key) return SEED;
+
+  const get = async <T,>(table: string): Promise<T[]> => {
+    try {
+      const res = await fetch(`${url}/rest/v1/${table}?select=*`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch (e) {
+      throw new RefDataError(`Supabase ${table}: ${e instanceof Error ? e.message : e}`);
+    }
+  };
+  const [fuel, roads, plazas] = await Promise.all([get<FuelRow>("fuel_prices"), get<RoadRow>("toll_roads"), get<PlazaRow>("toll_plazas")]);
+
+  return {
+    // Newest price per fuel type.
+    fuel: [...fuel]
+      .sort((a, b) => b.effective_from.localeCompare(a.effective_from))
+      .filter((f, i, all) => all.findIndex((x) => x.fuel_type === f.fuel_type) === i)
+      .map((f) => ({ fuel: f.fuel_type, price: Number(f.price_per_l), effectiveFrom: f.effective_from, source: f.source, sourceUrl: f.source_url })),
+    roads: roads.map((r) => ({ ref: r.ref, name: r.name, lengthKm: Number(r.length_km), fares: fares(r), verifiedOn: r.verified_on, sourceUrl: r.source_url })),
+    plazas: plazas
+      .filter((p) => p.active)
+      .map((p) => ({
+        id: p.id, name: p.name, road: p.road, lat: Number(p.lat), lng: Number(p.lng),
+        headingDeg: p.heading_deg == null ? null : Number(p.heading_deg),
+        axisDeg: p.axis_deg == null ? null : Number(p.axis_deg),
+        fares: fares(p), verifiedOn: p.verified_on, sourceUrl: p.source_url,
+      })),
+  };
+}

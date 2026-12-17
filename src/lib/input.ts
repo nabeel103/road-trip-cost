@@ -1,0 +1,138 @@
+// Validates untrusted trip input (request body or share-link query) at the trust boundary.
+// Errors are keys, not text: the browser shows them in the visitor's language (src/i18n).
+import { VEHICLES, FUELS, STYLES, PK_BOUNDS, LIMITS, cityPlace, kmBetween, type FuelType, type Place, type StyleId } from "./data.ts";
+
+export type TripInput = {
+  from: Place;
+  to: Place;
+  stops: Place[];
+  trip: "return" | "oneway";
+  vehicle: string;
+  fuel: FuelType; // defaults to the vehicle's usual fuel
+  mileage: number; // km per litre
+  travellers: number;
+  nights: number;
+  rooms: number | null; // hotel rooms; null = suggested from travellers
+  style: StyleId;
+  roomRate: number | null; // rupees per room per night; null = the style's typical rate
+  extra: number; // other costs the user adds, rupees
+};
+
+// The answers a first visit starts with; every question shows them already filled in.
+export const DEFAULT_TRIP: TripInput = {
+  from: cityPlace("lahore")!, to: cityPlace("murree")!, stops: [], trip: "return", vehicle: "sedan", fuel: "petrol",
+  mileage: 12, travellers: 4, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0,
+};
+
+export type InputError =
+  | "from" | "to" | "samePlace" | "stops" | "trip" | "vehicle" | "fuel" | "mileage"
+  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "style" | "roomRate" | "extra";
+// Everything the API routes (and the browser, for "network") can report.
+export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "refData" | "fuelPrice" | "placeNotFound" | "placesDown" | "unknown" | "network";
+
+const MAX_NAME = 100;
+const SAME_PLACE_KM = 1;
+
+const int = (v: unknown, min: number, max: number) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+};
+const blank = (v: unknown) => v == null || v === "";
+
+const inPakistan = (lat: number, lng: number) =>
+  lat >= PK_BOUNDS.minLat && lat <= PK_BOUNDS.maxLat && lng >= PK_BOUNDS.minLng && lng <= PK_BOUNDS.maxLng;
+
+// A place is { name, lat, lng }, a share-link string "lat,lng,name", or a listed city id (older links).
+export function parsePlace(v: unknown): Place | null {
+  if (typeof v === "string") {
+    const m = v.match(/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(.+)$/);
+    return m ? parsePlace({ lat: m[1], lng: m[2], name: m[3] }) : (cityPlace(v) ?? null);
+  }
+  if (!v || typeof v !== "object") return null;
+  const { name, lat, lng } = v as Record<string, unknown>;
+  const la = Number(lat), ln = Number(lng);
+  const clean = typeof name === "string" ? name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_NAME) : "";
+  if (!clean || !Number.isFinite(la) || !Number.isFinite(ln) || !inPakistan(la, ln)) return null;
+  return { name: clean, lat: Math.round(la * 1e5) / 1e5, lng: Math.round(ln * 1e5) / 1e5 };
+}
+
+export function parseTripInput(raw: Record<string, unknown>): { ok: true; input: TripInput } | { ok: false; errors: InputError[] } {
+  const errors: InputError[] = [];
+  const L = LIMITS;
+
+  const from = parsePlace(raw.from);
+  const to = parsePlace(raw.to);
+  if (!from) errors.push("from");
+  if (!to) errors.push("to");
+  if (from && to && kmBetween(from, to) < SAME_PLACE_KM) errors.push("samePlace");
+
+  const stopsRaw = Array.isArray(raw.stops) ? raw.stops : blank(raw.stops) ? [] : [raw.stops];
+  const stops = stopsRaw.map(parsePlace);
+  if (stops.length > L.stops.max || stops.some((s) => !s)) errors.push("stops");
+
+  const trip = raw.trip === "oneway" ? "oneway" : raw.trip === "return" || blank(raw.trip) ? "return" : null;
+  if (!trip) errors.push("trip");
+
+  const vehicle = VEHICLES.find((v) => v.id === raw.vehicle);
+  if (!vehicle) errors.push("vehicle");
+
+  const fuel = blank(raw.fuel) ? vehicle?.fuel : FUELS.find((f) => f === raw.fuel);
+  if (vehicle && !fuel) errors.push("fuel");
+
+  const mileageNum = blank(raw.mileage) ? vehicle?.mileage : Number(raw.mileage);
+  const mileage = typeof mileageNum === "number" && mileageNum >= L.mileage.min && mileageNum <= L.mileage.max ? mileageNum : null;
+  if (vehicle && mileage == null) errors.push("mileage");
+
+  const travellers = int(raw.travellers, L.travellers.min, L.travellers.max);
+  if (travellers == null) errors.push("travellers");
+  const nights = int(raw.nights, L.nights.min, L.nights.max);
+  if (nights == null) errors.push("nights");
+
+  const rooms = blank(raw.rooms) ? null : int(raw.rooms, L.rooms.min, L.rooms.max);
+  if (!blank(raw.rooms) && rooms == null) errors.push("rooms");
+  if (rooms != null && travellers != null && rooms > travellers) errors.push("roomsOverTravellers");
+
+  const style = typeof raw.style === "string" && Object.hasOwn(STYLES, raw.style) ? (raw.style as StyleId) : null;
+  if (!style) errors.push("style");
+
+  const roomRate = blank(raw.roomRate) ? null : int(raw.roomRate, L.roomRate.min, L.roomRate.max);
+  if (!blank(raw.roomRate) && roomRate == null) errors.push("roomRate");
+
+  const extra = blank(raw.extra) ? 0 : int(raw.extra, L.extra.min, L.extra.max);
+  if (extra == null) errors.push("extra");
+
+  if (errors.length) return { ok: false, errors };
+  return {
+    ok: true,
+    input: {
+      from: from!, to: to!, stops: stops as Place[], trip: trip!, vehicle: vehicle!.id, fuel: fuel!, mileage: mileage!,
+      travellers: travellers!, nights: nights!, rooms, style: style!, roomRate, extra: extra!,
+    },
+  };
+}
+
+// The share link carries the whole trip; opening it recomputes everything.
+const placeParam = (p: Place) => `${p.lat},${p.lng},${p.name}`;
+
+export function toQuery(i: TripInput): string {
+  const q = new URLSearchParams({ from: placeParam(i.from), to: placeParam(i.to) });
+  for (const s of i.stops) q.append("stop", placeParam(s));
+  q.set("trip", i.trip);
+  q.set("vehicle", i.vehicle);
+  q.set("fuel", i.fuel);
+  q.set("mileage", String(i.mileage));
+  q.set("travellers", String(i.travellers));
+  q.set("nights", String(i.nights));
+  q.set("style", i.style);
+  if (i.rooms != null) q.set("rooms", String(i.rooms));
+  if (i.roomRate != null) q.set("roomRate", String(i.roomRate));
+  if (i.extra) q.set("extra", String(i.extra));
+  return q.toString();
+}
+
+export function fromQuery(q: URLSearchParams): Record<string, unknown> {
+  const raw: Record<string, unknown> = Object.fromEntries(q);
+  // Older links used stops=lahore,islamabad; newer ones repeat stop=lat,lng,name.
+  raw.stops = q.has("stop") ? q.getAll("stop") : (q.get("stops")?.split(",").filter(Boolean) ?? []);
+  return raw;
+}

@@ -1,0 +1,249 @@
+// Run: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { computeTrip, repriceTrip } from "./cost.ts";
+import { computeTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
+import { fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
+import { planTrip, reverseRoute, MissingFuelPriceError, type RouteData } from "./trip.ts";
+import { decodePolyline } from "./polyline.ts";
+import { waysToSave } from "./savings.ts";
+import { cityPlace, isHill, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
+
+const P = (id: string) => cityPlace(id)!;
+
+const petrol: FuelPrice = { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA", sourceUrl: "" };
+const m2: TollRoad = { ref: "M-2", name: "M-2", lengthKm: 359, fares: { car: 1430, wagon: 2390 }, verifiedOn: "2026-07-06", sourceUrl: null };
+const ref: RefData = { fuel: [petrol], roads: [m2], plazas: [] };
+const base: TripInput = { from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0 };
+const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noRoadNames: false });
+const amounts = (lines: { category: string; amount: number }[]) => Object.fromEntries(lines.map((l) => [l.category, l.amount]));
+
+test("cost: fuel, food, stay, parking, per person", () => {
+  const r = computeTrip(base, { km: 880, fuel: petrol, fuelFactor: 1, tolls: noTolls(3160) });
+  const by = amounts(r.lines);
+  assert.equal(by.fuel, Math.round((880 / 12) * 313));
+  assert.equal(by.toll, 3160);
+  assert.equal(by.food, 5 * 3 * 2000);
+  assert.equal(by.stay, 2 * 2 * 9000); // 5 people -> 2 rooms
+  assert.equal(by.parking, 900);
+  assert.equal(r.total, by.fuel + 3160 + 30000 + 36000 + 900);
+  assert.equal(r.perPerson, Math.round(r.total / 5));
+});
+
+test("cost: hill factor raises fuel and marks it as an estimate", () => {
+  const flat = computeTrip(base, { km: 880, fuel: petrol, fuelFactor: 1, tolls: noTolls() });
+  const hill = computeTrip(base, { km: 880, fuel: petrol, fuelFactor: 1.15, tolls: noTolls() });
+  assert.ok(hill.lines[0].amount > flat.lines[0].amount);
+  assert.equal(hill.lines[0].trust, "estimate");
+});
+
+test("tolls: return trip on M-2 charges full fare both ways", () => {
+  const steps = [{ ref: "M-2", km: 360 }, { ref: null, km: 20 }, { ref: "M-2", km: 360 }];
+  const r = computeTolls([], steps, [m2], [], "car");
+  assert.equal(r.total, 2860);
+  assert.deepEqual(r.missing, []);
+});
+
+test("tolls: a short unnamed step does not split one motorway drive", () => {
+  assert.deepEqual(motorwayDrives([{ ref: "M-2", km: 211 }, { ref: null, km: 0.4 }, { ref: "M-2", km: 128 }]), [{ ref: "M-2", km: 339 }]);
+  const r = computeTolls([], [{ ref: "M-2", km: 211 }, { ref: null, km: 0.4 }, { ref: "M-2", km: 128 }], [m2], [], "car");
+  assert.equal(r.items.length, 1);
+  assert.equal(r.total, Math.round((1430 / 359) * 339));
+});
+
+test("tolls: partial motorway is charged per km; unknown motorway is flagged", () => {
+  const r = computeTolls([], [{ ref: "M-2", km: 100 }, { ref: "M-15", km: 40 }], [m2], [], "wagon");
+  assert.equal(r.total, Math.round((2390 / 359) * 100));
+  assert.deepEqual(r.missing, ["M-15"]);
+});
+
+test("tolls: route near but not through a plaza is not charged; passing twice counts twice", () => {
+  const plaza: TollPlaza = { id: "p", name: "Kala Shah Kaku", road: "N-5", lat: 31.7, lng: 74.27, headingDeg: null, axisDeg: null, fares: { car: 100 }, verifiedOn: null, sourceUrl: null };
+  const through: LatLng[] = [[31.69, 74.27], [31.71, 74.27]];
+  const nearby: LatLng[] = [[31.69, 74.275], [31.71, 74.275]]; // ~470 m east
+  assert.equal(plazaPasses(through, plaza), 1);
+  assert.equal(plazaPasses(nearby, plaza), 0);
+  assert.equal(plazaPasses([...through, ...through.slice().reverse()], plaza), 2);
+  const oneWay = { ...plaza, headingDeg: 0 }; // charges northbound only
+  assert.equal(plazaPasses([...through, ...through.slice().reverse()], oneWay), 1);
+  const r = computeTolls(through, [{ ref: "N-5", km: 30 }], [], [plaza], "car");
+  assert.equal(r.total, 100);
+  assert.deepEqual(r.missing, []);
+});
+
+test("tolls: long N-road without plaza data is flagged as incomplete", () => {
+  const r = computeTolls([], [{ ref: "N-5", km: 15 }, { ref: "N-5", km: 15 }, { ref: "N-35", km: 5 }], [], [], "car");
+  assert.deepEqual(r.missing, ["N-5"]);
+});
+
+test("tolls: a long route with no road names is flagged, a short one is not", () => {
+  assert.equal(computeTolls([], [{ ref: null, km: 200 }], [m2], [], "car").noRoadNames, true);
+  assert.equal(computeTolls([], [{ ref: null, km: 10 }], [m2], [], "car").noRoadNames, false);
+  assert.equal(computeTolls([], [{ ref: "M-2", km: 200 }], [m2], [], "car").noRoadNames, false);
+});
+
+test("roadRefs normalises spellings", () => {
+  assert.deepEqual(roadRefs("M2;N 5"), ["M-2", "N-5"]);
+  assert.deepEqual(roadRefs("Lahore-Islamabad Motorway (M-2)"), ["M-2"]);
+  assert.deepEqual(roadRefs(null), []);
+});
+
+const route: RouteData = { km: 376, minutes: 260, line: [], steps: [{ ref: "M-2", km: 340 }, { ref: null, km: 36 }] };
+
+test("planTrip: return doubles distance and charges tolls both ways", () => {
+  const input = { ...base, to: P("islamabad") };
+  const [ret] = planTrip(input, [route], ref).options;
+  const [one] = planTrip({ ...input, trip: "oneway" }, [route], ref).options;
+  assert.equal(ret.result.km, 752);
+  assert.equal(one.result.km, 376);
+  assert.equal(ret.tolls.items.length, 2);
+  assert.equal(ret.tolls.total, 2 * one.tolls.total);
+  assert.equal(ret.road, "M-2");
+  assert.equal(ret.roadName, "M-2");
+});
+
+test("planTrip: hill destination or stop adds the hill fuel factor", () => {
+  assert.equal(planTrip({ ...base, to: P("islamabad") }, [route], ref).options[0].result.fuelFactor, 1);
+  assert.equal(planTrip(base, [route], ref).options[0].result.fuelFactor, 1.15); // Murree
+  assert.equal(planTrip({ ...base, to: P("islamabad"), stops: [P("murree")] }, [route], ref).options[0].result.fuelFactor, 1.15);
+});
+
+test("planTrip: missing fuel price is an error, never a zero cost", () => {
+  assert.throws(() => planTrip(base, [route], { ...ref, fuel: [] }), MissingFuelPriceError);
+  // The chosen fuel is priced, not the vehicle's usual one.
+  const diesel: FuelPrice = { ...petrol, fuel: "diesel", price: 341 };
+  assert.equal(planTrip({ ...base, fuel: "diesel" }, [route], { ...ref, fuel: [petrol, diesel] }).options[0].result.fuel.price, 341);
+  assert.equal(parseTripInput({ ...base, fuel: "kerosene" }).ok, false);
+  const blankFuel = parseTripInput({ ...base, fuel: "" }); // older links: the vehicle's usual fuel
+  assert.ok(blankFuel.ok && blankFuel.input.fuel === "petrol");
+});
+
+test("input: valid trip round-trips through the share link", () => {
+  const trip = { ...base, stops: [P("islamabad"), { name: "Chai stop, near Kallar Kahar", lat: 32.77, lng: 72.7 }], roomRate: 12000, extra: 2000 };
+  const parsed = parseTripInput(fromQuery(new URLSearchParams(toQuery(trip))));
+  assert.ok(parsed.ok);
+  if (parsed.ok) assert.deepEqual(parsed.input, trip); // names with commas survive
+});
+
+test("input: rejects bad values with plain messages", () => {
+  const r = parseTripInput({ from: "lahore", to: "lahore", vehicle: "rocket", travellers: 0, nights: -1, style: "lux", extra: "abc" });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.ok(r.errors.length >= 5);
+});
+
+test("input: prototype keys are not accepted as a style", () => {
+  assert.equal(parseTripInput({ ...base, style: "toString" }).ok, false);
+});
+
+test("places: inside Pakistan only, names cleaned, old city-id links still work", () => {
+  assert.equal(parsePlace({ name: "Dubai", lat: 25.2, lng: 55.27 }), null); // outside Pakistan
+  assert.equal(parsePlace({ name: "", lat: 31.5, lng: 74.3 }), null);
+  assert.equal(parsePlace({ name: "x", lat: "NaN", lng: 74.3 }), null);
+  assert.equal(parsePlace({ name: "Lahore\u0000\n", lat: 31.5, lng: 74.3 })?.name, "Lahore");
+  assert.deepEqual(parsePlace("lahore"), P("lahore"));
+  const old = parseTripInput(fromQuery(new URLSearchParams("from=lahore&to=murree&stops=islamabad&vehicle=sedan&travellers=4&nights=2&style=std")));
+  assert.ok(old.ok && old.input.stops[0].name === "Islamabad");
+});
+
+test("places: start and destination closer than 1 km are the same place", () => {
+  const r = parseTripInput({ ...base, to: { name: "Lahore again", lat: 31.5205, lng: 74.3588 } });
+  assert.equal(r.ok, false);
+});
+
+test("hills: near a listed hill town or in the far north", () => {
+  assert.equal(isHill(P("murree")), true);
+  assert.equal(isHill({ name: "Bhurban", lat: 33.96, lng: 73.45 }), true); // ~7 km from Murree
+  assert.equal(isHill({ name: "Kalam", lat: 35.49, lng: 72.58 }), true); // north of 34.5°
+  assert.equal(isHill(P("lahore")), false);
+});
+
+test("hotel slider: a chosen room rate replaces the style rate and is marked as the user's", () => {
+  const r = computeTrip({ ...base, roomRate: 15000 }, { km: 600, fuel: petrol, fuelFactor: 1, tolls: noTolls() });
+  const stay = r.lines.find((l) => l.category === "stay")!;
+  assert.equal(stay.amount, 2 * 2 * 15000);
+  assert.equal(stay.trust, "yours");
+  assert.equal(r.rates.roomPerNight, 15000);
+});
+
+test("reprice: changing fuel average re-prices without new route data", () => {
+  const tolls = noTolls(2860);
+  const first = computeTrip(base, { km: 752, fuel: petrol, fuelFactor: 1, tolls });
+  const again = repriceTrip({ ...base, mileage: 16 }, first, tolls);
+  assert.equal(amounts(again.lines).fuel, Math.round((752 / 16) * 313));
+  assert.equal(amounts(again.lines).toll, 2860);
+});
+
+test("input: hotel price outside the allowed range is rejected", () => {
+  assert.equal(parseTripInput({ ...base, roomRate: 50 }).ok, false);
+  assert.equal(parseTripInput({ ...base, roomRate: "" }).ok, true);
+});
+
+test("rooms: the traveller's room count replaces the suggestion, and must fit the group", () => {
+  const stay = (rooms: number | null) => computeTrip({ ...base, rooms }, { km: 600, fuel: petrol, fuelFactor: 1, tolls: noTolls() }).lines.find((l) => l.category === "stay")!.amount;
+  assert.equal(stay(null), 2 * 2 * 9000); // 5 people: 2 rooms suggested
+  assert.equal(stay(1), 2 * 1 * 9000); // a family sharing one room
+  assert.equal(parseTripInput({ ...base, rooms: 6 }).ok, false); // more rooms than the 5 travellers
+  const shared = parseTripInput(fromQuery(new URLSearchParams(toQuery({ ...base, rooms: 1 }))));
+  assert.ok(shared.ok && shared.input.rooms === 1); // survives the share link
+});
+
+test("tolls: a van at a plaza with only a car rate is flagged, not silently free", () => {
+  const plaza: TollPlaza = { id: "p", name: "Chenab", road: "N-5", lat: 31.7, lng: 74.27, headingDeg: null, axisDeg: null, fares: { car: 100 }, verifiedOn: null, sourceUrl: null };
+  const r = computeTolls([[31.69, 74.27], [31.71, 74.27]], [{ ref: "N-5", km: 30 }], [], [plaza], "wagon");
+  assert.equal(r.total, 0);
+  assert.deepEqual(r.missing, ["N-5"]);
+});
+
+test("tolls: a motorway crossing over a highway plaza is not charged; driving along that highway is", () => {
+  // Plaza on a north–south highway (axis 0°). The motorway crosses it east–west, 0 m away.
+  const plaza: TollPlaza = { id: "p", name: "Talib Wala", road: "N-60", lat: 31.94, lng: 73.16, headingDeg: null, axisDeg: 0, fares: { car: 100 }, verifiedOn: null, sourceUrl: null };
+  const crossing: LatLng[] = [[31.94, 73.15], [31.94, 73.17]];
+  const along: LatLng[] = [[31.93, 73.16], [31.95, 73.16]];
+  const alongBack: LatLng[] = [[31.95, 73.16], [31.93, 73.16]];
+  assert.equal(plazaPasses(crossing, plaza), 0);
+  assert.equal(plazaPasses(along, plaza), 1);
+  assert.equal(plazaPasses(alongBack, plaza), 1); // either way along the road
+});
+
+test("tolls: a plaza next to the motorway is not charged while the route says it is on the motorway", () => {
+  // N-60 plaza 29 m from M-2, both running the same way (the Lahore–Islamabad case).
+  const plaza: TollPlaza = { id: "p", name: "Talib Wala", road: "N-60", lat: 31.94, lng: 73.16, headingDeg: null, axisDeg: 0, fares: { car: 100 }, verifiedOn: null, sourceUrl: null };
+  const line: LatLng[] = [[31.92, 73.1603], [31.94, 73.1603], [31.96, 73.1603]];
+  const onM2 = [{ ref: "M-2", km: 4.4, from: 0 }];
+  assert.equal(computeTolls(line, onM2, [], [plaza], "car").total, 0);
+  assert.equal(computeTolls(line, [{ ref: "N-60", km: 4.4, from: 0 }], [], [plaza], "car").total, 100);
+  assert.equal(computeTolls(line, [{ ref: "M-2", km: 4.4 }], [], [plaza], "car").total, 100); // no geometry: no veto
+});
+
+test("reverseRoute: step start indexes follow the reversed line", () => {
+  const line: LatLng[] = [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]];
+  const back = reverseRoute({ line, steps: [{ ref: "A", km: 1, from: 0 }, { ref: "B", km: 1, from: 3 }] });
+  assert.deepEqual(back.steps.map((s) => [s.ref, s.from]), [["B", 0], ["A", 1]]);
+  assert.deepEqual(back.line[1], [0, 3]); // B covers points 3–4 forward = 0–1 back
+});
+
+test("polyline: decodes Google's documented example", () => {
+  assert.deepEqual(decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@"), [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
+});
+
+test("google steps: road numbers inside turn text are found", () => {
+  assert.deepEqual(roadRefs("Merge onto M-2"), ["M-2"]);
+  assert.deepEqual(roadRefs("Continue onto Lahore - Islamabad Motorway/M2"), ["M-2"]);
+  assert.deepEqual(roadRefs("Turn right onto N-5"), ["N-5"]);
+});
+
+test("ways to save: priced with the real maths, biggest first, no road tip when tolls are incomplete", () => {
+  const opt = (total: number, missing: string[] = []) => {
+    const tolls = { ...noTolls(total), missing };
+    return { road: "M-2", roadName: null, minutes: 60, tolls, result: computeTrip(base, { km: 752, fuel: petrol, fuelFactor: 1, tolls }) };
+  };
+  const options = [opt(2860), opt(600)];
+  const tips = waysToSave(base, options, 0);
+  const save = (k: string) => tips.find((t) => t.kind === k && t.kind !== "share") as { save: number } | undefined;
+  assert.equal(save("night")?.save, 2 * 9000 + 5 * 2000 + 300); // a night fewer: 2 rooms, food for 5, parking
+  assert.equal(save("style")?.save, 2 * 2 * 4000 + 5 * 3 * 800); // economy: Rs 4,000 less a room, Rs 800 less food a day
+  assert.deepEqual(tips.map((t) => t.kind), ["night", "style", "route"]); // biggest saving first
+  assert.ok(tips.some((t) => t.kind === "route" && t.save === 2260));
+  assert.ok(!waysToSave(base, [opt(2860), opt(600, ["M-9"])], 0).some((t) => t.kind === "route"));
+  assert.ok(waysToSave({ ...base, style: "eco", nights: 0 }, [opt(0)], 0).every((t) => t.kind === "share"));
+});

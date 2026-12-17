@@ -1,0 +1,346 @@
+[
+ {
+  "id": "osm-60470152",
+  "name": "Harro",
+  "road": "N-5",
+  "lat": 33.8245639,
+  "lng": 72.52581955,
+  "axisDeg": 84
+ },
+ {
+  "id": "osm-60897572",
+  "name": "N-5 toll plaza",
+  "road": "N-5",
+  "lat": 32.01220175,
+  "lng": 74.21535975,
+  "axisDeg": 171
+ },
+ {
+  "id": "osm-96043720",
+  "name": "طالب والا ٹول پلازہ",
+  "road": "N-60",
+  "lat": 31.94226313333333,
+  "lng": 73.1603015,
+  "axisDeg": 108
+ },
+ {
+  "id": "osm-251219362",
+  "name": "N-5 toll plaza",
+  "road": "N-5",
+  "lat": 27.2631573,
+  "lng": 68.49094640000001,
+  "axisDeg": 40
+ },
+ {
+  "id": "osm-252236734",
+  "name": "Petaro Toll Plaza",
+  "road": "N-55",
+  "lat": 25.5391728,
+  "lng": 68.2876211,
+  "axisDeg": 35
+ },
+ {
+  "id": "osm-298749535",
+  "name": "Khunjerab NP entrance fee",
+  "road": "N-35",
+  "lat": 36.8627045,
+  "lng": 74.9990986,
+  "axisDeg": 48
+ },
+ {
+  "id": "osm-307527434",
+  "name": "Charsadda Entry",
+  "road": "N-45",
+  "lat": 34.00857935,
+  "lng": 71.9774668,
+  "axisDeg": 175
+ },
+ {
+  "id": "osm-345829486",
+  "name": "N10 Zero Point Toll Plaza",
+  "road": "N-10",
+  "lat": 25.676251,
+  "lng": 66.6086864,
+  "axisDeg": 90
+ },
+ {
+  "id": "osm-346224990",
+  "name": "N-10 toll plaza",
+  "road": "N-10",
+  "lat": 25.3336437,
+  "lng": 62.6925796,
+  "axisDeg": 159
+ },
+ {
+  "id": "osm-740631046",
+  "name": "Lakpass Toll Plaza",
+  "road": "N-25",
+  "lat": 29.9991055,
+  "lng": 66.89229639999999,
+  "axisDeg": 38
+ },
+ {
+  "id": "osm-860379520",
+  "name": "N-65 toll plaza",
+  "road": "N-65",
+  "lat": 27.660461650000002,
+  "lng": 68.84725125,
+  "axisDeg": 175
+ },
+ {
+  "id": "osm-1688173017",
+  "name": "Sassi Toll Plaza",
+  "road": "N-5",
+  "lat": 24.8452677,
+  "lng": 68.0102119,
+  "axisDeg": 42
+ },
+ {
+  "id": "osm-1866256526",
+  "name": "N-25 toll plaza",
+  "road": "N-25",
+  "lat": 24.98071405,
+  "lng": 66.90884664999999,
+  "axisDeg": 161
+ },
+ {
+  "id": "osm-1931136496",
+  "name": "Shikarpur I",
+  "road": "N-55",
+  "lat": 27.9661269,
+  "lng": 68.6641404,
+  "axisDeg": 56
+ },
+ {
+  "id": "osm-1937366400",
+  "name": "N-55 toll plaza",
+  "road": "N-55",
+  "lat": 33.5524356,
+  "lng": 71.5243447,
+  "axisDeg": 174
+ },
+ {
+  "id": "osm-1937366520",
+  "name": "N-55 toll plaza",
+  "road": "N-55",
+  "lat": 33.6071898,
+  "lng": 71.5415412,
+  "axisDeg": 55
+ },
+ {
+  "id": "osm-1939481298",
+  "name": "Khushal Garh",
+  "road": "N-80",
+  "lat": 33.47932415,
+  "lng": 71.8748991,
+  "axisDeg": 84
+ },
+ {
+  "id": "osm-1970745870",
+  "name": "Chenab",
+  "road": "N-5",
+  "lat": 32.4849935,
+  "lng": 74.0904489,
+  "axisDeg": 161
+ },
+ {
+  "id": "osm-2397519198",
+  "name": "Terraki",
+  "road": "N-5",
+  "lat": 33.1186608,
+  "lng": 73.44476585000001,
+  "axisDeg": 157
+ },
+ {
+  "id": "osm-2397521573",
+  "name": "Mandra",
+  "road": "N-5",
+  "lat": 33.3936789,
+  "lng": 73.2281715,
+  "axisDeg": 156
+ },
+ {
+  "id": "osm-2416132207",
+  "name": "N-5 toll plaza",
+  "road": "N-5",
+  "lat": 31.69163375,
+  "lng": 74.27493670000001,
+  "axisDeg": 170
+ },
+ {
+  "id": "osm-2418382066",
+  "name": "Sangjani",
+  "road": "N-5",
+  "lat": 33.66852635,
+  "lng": 72.86944532500002,
+  "axisDeg": 101
+ },
+ {
+  "id": "osm-2418466044",
+  "name": "Iqbal Shaheed",
+  "road": "N-5",
+  "lat": 33.896903300000005,
+  "lng": 72.26538905000001,
+  "axisDeg": 99
+ },
+ {
+  "id": "osm-2420346778",
+  "name": "Phulgran",
+  "road": "N-75",
+  "lat": 33.7801394125,
+  "lng": 73.25859982499999,
+  "axisDeg": 58
+ },
+ {
+  "id": "osm-2434592679",
+  "name": "N-5 toll plaza",
+  "road": "N-5",
+  "lat": 30.971921000000002,
+  "lng": 73.7729708,
+  "axisDeg": 56
+ },
+ {
+  "id": "osm-3080127029",
+  "name": "Jhelum",
+  "road": "N-5",
+  "lat": 32.9103946,
+  "lng": 73.72744263749999,
+  "axisDeg": 132
+ },
+ {
+  "id": "osm-4294644793",
+  "name": "Toll Plaza Chock Manda",
+  "road": "N-135",
+  "lat": 30.6136245,
+  "lng": 71.2418009,
+  "axisDeg": 179
+ },
+ {
+  "id": "osm-5253467032",
+  "name": "N-5 toll plaza",
+  "road": "N-5",
+  "lat": 25.9607882,
+  "lng": 68.38226565,
+  "axisDeg": 174
+ },
+ {
+  "id": "osm-6217012985",
+  "name": "Qutbal",
+  "road": "N-80",
+  "lat": 33.597386900000004,
+  "lng": 72.73985645,
+  "axisDeg": 80
+ },
+ {
+  "id": "osm-7935327264",
+  "name": "N-55 toll plaza",
+  "road": "N-55",
+  "lat": 25.57920215,
+  "lng": 68.3130949,
+  "axisDeg": 165
+ },
+ {
+  "id": "osm-8014387791",
+  "name": "N-5 toll plaza",
+  "road": "N-5",
+  "lat": 30.3275398,
+  "lng": 71.99127530000001,
+  "axisDeg": 71
+ },
+ {
+  "id": "osm-9426535874",
+  "name": "N-55 toll plaza",
+  "road": "N-55",
+  "lat": 32.12579865,
+  "lng": 70.78389775,
+  "axisDeg": 161
+ },
+ {
+  "id": "osm-9994794205",
+  "name": "Dera Allah Yar Toll Plaza",
+  "road": "N-65",
+  "lat": 28.441517,
+  "lng": 68.3009631,
+  "axisDeg": 142
+ },
+ {
+  "id": "osm-10751907765",
+  "name": "N-135 toll plaza",
+  "road": "N-135",
+  "lat": 31.6751046,
+  "lng": 71.3388698,
+  "axisDeg": 22
+ },
+ {
+  "id": "osm-10766859044",
+  "name": "Thalichi Toll Plaza",
+  "road": "N-35",
+  "lat": 35.5769547,
+  "lng": 74.6302595,
+  "axisDeg": 2
+ },
+ {
+  "id": "osm-10767449908",
+  "name": "N-305 toll plaza",
+  "road": "N-305",
+  "lat": 26.1607493,
+  "lng": 68.02849405,
+  "axisDeg": 43
+ },
+ {
+  "id": "osm-10767449911",
+  "name": "Sasui Toll Plaza",
+  "road": "N-5",
+  "lat": 24.8545557,
+  "lng": 67.4136034,
+  "axisDeg": 113
+ },
+ {
+  "id": "osm-10767449912",
+  "name": "Deokjae Toll Plaza",
+  "road": "N-120",
+  "lat": 25.40240685,
+  "lng": 68.43149564999999,
+  "axisDeg": 72
+ },
+ {
+  "id": "osm-10767449921",
+  "name": "Shikarpur II",
+  "road": "N-55",
+  "lat": 27.9439893,
+  "lng": 68.596523,
+  "axisDeg": 73
+ },
+ {
+  "id": "osm-10767449925",
+  "name": "Noski Toll Plaza",
+  "road": "N-40",
+  "lat": 29.5471359,
+  "lng": 66.04906,
+  "axisDeg": 50
+ },
+ {
+  "id": "osm-10767449926",
+  "name": "Nokundi Toll Plaza",
+  "road": "N-40",
+  "lat": 28.8255517,
+  "lng": 62.7246105,
+  "axisDeg": 95
+ },
+ {
+  "id": "osm-11850241803",
+  "name": "N-25 toll plaza",
+  "road": "N-25",
+  "lat": 29.1735225,
+  "lng": 66.6146547,
+  "axisDeg": 11
+ },
+ {
+  "id": "osm-12314325725",
+  "name": "N-5 toll plaza",
+  "road": "N-5",
+  "lat": 31.364911,
+  "lng": 74.1544676,
+  "axisDeg": 106
+ }
+]

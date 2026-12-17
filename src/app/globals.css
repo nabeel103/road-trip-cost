@@ -1,26 +1,89 @@
 @import "tailwindcss";
 
+/* Pakistan Travel Cost design tokens (from the design system). Use tokens, never hex, in components. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --surface: #f7f4ee;
+  --surface-raised: #ffffff;
+  --surface-sunken: #efe9df;
+  --line: #e3dbce;
+  --line-strong: #8c8273;
+  --ink: #1d2420;
+  --ink-muted: #59605b;
+  --ink-subtle: #7a807b;
+  --brand: #0f6b4f;
+  --brand-strong: #0a523c;
+  --brand-soft: #dcefe6;
+  --on-brand: #ffffff;
+  --saffron: #f2a516;
+  --saffron-soft: #fdf0d3;
+  --saffron-ink: #8a5300;
+  --info: #1d5fa6;
+  --info-soft: #e1ecf8;
+  --danger: #b3261e;
+  --danger-soft: #fbe4e1;
+  --focus: #1d5fa6;
+  --cat-fuel: var(--brand);
+  --cat-toll: #2f6fb5;
+  --cat-food: var(--saffron);
+  --cat-stay: #b5532a;
+  --cat-parking: #5e6b73;
+  --cat-other: #a8956a;
+  --shadow-card: 0 1px 2px rgba(29, 36, 32, 0.06), 0 2px 8px rgba(29, 36, 32, 0.06);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-surface: var(--surface);
+  --color-raised: var(--surface-raised);
+  --color-sunken: var(--surface-sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--ink-muted);
+  --color-subtle: var(--ink-subtle);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-on-brand: var(--on-brand);
+  --color-saffron: var(--saffron);
+  --color-saffron-soft: var(--saffron-soft);
+  --color-saffron-ink: var(--saffron-ink);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-display: var(--font-bricolage), var(--font-urdu), system-ui, sans-serif;
+  --font-sans: var(--font-figtree), var(--font-urdu), system-ui, sans-serif;
+  --shadow-card: var(--shadow-card);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Room for the scrollbar is always kept: short and tall screens line up, nothing jumps sideways. */
+html {
+  scrollbar-gutter: stable;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+:where(button, a, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Nastaliq slopes down and stacks tall, so Urdu pages need much taller lines than Latin text.
+   Plain CSS (outside Tailwind's layers) wins over the leading-* and text-* utilities. */
+:lang(ur) body * { line-height: 2; }
+:lang(ur) :is(h1, h2) { line-height: 1.7; }
+:lang(ur) header a { line-height: 2.8; } /* the app name: its tall letters would poke out of the header */
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.enter { animation: rise 0.35s ease-out; }
+.intro-word { animation: rise 0.45s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .enter, .intro-word { animation: none; }
+  * { transition: none !important; }
 }

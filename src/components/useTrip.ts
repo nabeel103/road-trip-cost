@@ -1,0 +1,92 @@
+"use client";
+// Trip state machine: screens, answers, the API call and URL sync. Readable without the UI.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DEFAULT_TRIP, fromQuery, parseTripInput, toQuery, type ErrorKey, type TripInput } from "@/lib/input.ts";
+import { repriceTrip } from "@/lib/cost.ts";
+import { LOCAL_FIELDS, type TripPlan } from "@/lib/trip.ts";
+import { useT } from "@/i18n/I18n.tsx";
+import { cityPlace, routeLabel } from "./format";
+import { saveRecent } from "./recent";
+
+export type Screen = "intro" | "landing" | "questions" | "calc" | "result" | "error";
+export const QUESTIONS = 3;
+const CALC_MIN_MS = 1600; // long enough to read the "working it out" checklist
+
+const isLocal = (patch: Partial<TripInput>) => Object.keys(patch).every((k) => (LOCAL_FIELDS as readonly string[]).includes(k));
+// Safari throws if history is replaced more than 100 times in 10 s, so sliders save only on release.
+const saveToUrl = (t: TripInput) => history.replaceState(null, "", `?${toQuery(t)}`);
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function useTrip() {
+  const t = useT();
+  const [screen, setScreen] = useState<Screen>("intro");
+  const [step, setStep] = useState(0);
+  // The default start and destination, named in the visitor's language.
+  const [trip, setTrip] = useState<TripInput>(() => ({ ...DEFAULT_TRIP, from: cityPlace(t, "lahore")!, to: cityPlace(t, "murree")! }));
+  const [plan, setPlan] = useState<TripPlan | null>(null);
+  const [pick, setPick] = useState(0);
+  const [errors, setErrors] = useState<ErrorKey[]>([]);
+  const request = useRef(0); // only the latest request may update the screen
+
+  const update = useCallback((patch: Partial<TripInput>) => setTrip((x) => ({ ...x, ...patch })), []);
+
+  const calculate = useCallback(async (input: TripInput, quiet = false) => {
+    const id = ++request.current;
+    if (!quiet) setScreen("calc");
+    const minWait = quiet || reducedMotion() ? 0 : CALC_MIN_MS;
+    const started = Date.now();
+    const show = (fn: () => void) => { if (id === request.current) fn(); };
+    try {
+      const res = await fetch("/api/trip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+      const data = await res.json();
+      await new Promise((r) => setTimeout(r, Math.max(0, minWait - (Date.now() - started))));
+      show(() => {
+        if (!res.ok) { setErrors(data.errors ?? ["unknown"]); setScreen("error"); return; }
+        setPlan(data);
+        if (!quiet) setPick(0);
+        setScreen("result");
+        saveToUrl(data.input);
+        saveRecent({ q: toQuery(data.input), label: routeLabel(t, data.input), perPerson: data.options[0].result.perPerson });
+      });
+    } catch {
+      show(() => { setErrors(["network"]); setScreen("error"); });
+    }
+  }, [t]);
+
+  // A share link opens straight on the result.
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (!q.has("from")) return;
+    const parsed = parseTripInput(fromQuery(q));
+    if (!parsed.ok) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the URL once on first load
+    setTrip(parsed.input);
+    calculate(parsed.input);
+  }, [calculate]);
+
+  return {
+    screen, step, trip, plan, pick, errors,
+    option: plan?.options[pick] ?? plan?.options[0],
+    update,
+    setPick,
+    calculate: () => calculate(trip),
+    // Edits on the result screen. Price-only changes (fuel average, hotel price…) re-price instantly
+    // in the browser with the same pure maths as the server; anything else asks the server quietly.
+    edit: (patch: Partial<TripInput>, { save = true } = {}) => {
+      const next = { ...trip, ...patch };
+      setTrip(next);
+      if (!isLocal(patch) || !plan) { calculate(next, true); return; }
+      setPlan({ ...plan, input: next, options: plan.options.map((o) => ({ ...o, result: repriceTrip(next, o.result, o.tolls) })) });
+      if (save) saveToUrl(next);
+    },
+    start: (patch: Partial<TripInput> = {}) => { update(patch); setStep(0); setScreen("questions"); },
+    next: () => (step < QUESTIONS - 1 ? setStep(step + 1) : calculate(trip)),
+    back: () => (step === 0 ? setScreen("landing") : setStep(step - 1)),
+    editAnswers: () => { setStep(0); setScreen("questions"); },
+    home: () => setScreen("landing"),
+    intro: () => setScreen("intro"),
+    // From the intro: plan a trip to the destination the headline was showing (changeable on the planner).
+    begin: (destinationId: string) => { const to = cityPlace(t, destinationId); if (to) update({ to, stops: [] }); setScreen("landing"); },
+  };
+}
