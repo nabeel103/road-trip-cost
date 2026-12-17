@@ -79,6 +79,8 @@ body {
 :lang(ur) body * { line-height: 2; }
 :lang(ur) :is(h1, h2) { line-height: 1.7; }
 :lang(ur) header a { line-height: 2.8; } /* the app name: its tall letters would poke out of the header */
+/* Urdu words on English pages (the language switch): straight to Nastaliq, past the Arial fallback. */
+:lang(en) [lang="ur"] { font-family: var(--font-urdu), sans-serif; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .enter { animation: rise 0.35s ease-out; }

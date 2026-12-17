@@ -1,30 +1,63 @@
 // Adapter: driving routes from Google Routes, OpenRouteService or OSRM, converted to the use case's RouteData.
-import type { LatLng } from "./tolls.ts";
+import { roadRefs, type LatLng } from "./tolls.ts";
 import { decodePolyline } from "./polyline.ts";
+import { MOTORWAY_VIAS, MOTORWAY_DETOUR, kmBetween } from "./data.ts";
+import { getJSON, setJSON } from "./store.ts";
 import type { RouteData as Route } from "./trip.ts";
 
-// ponytail: in-memory cache per server instance; move to Supabase or KV if routing bills climb.
-const cache = new Map<string, Route[]>();
+const CACHE_TTL_SEC = 7 * 24 * 3600; // roads rarely change; a week keeps routing bills down
+const MAX_OPTIONS = 2;
 
 export class RoutingError extends Error {}
 
 // Points in order, [lat, lng]. Returns up to 2 route options (alternatives exist only for a plain A-to-B trip).
 // Provider: Google Routes when GOOGLE_MAPS_API_KEY is set, else OpenRouteService (ORS_API_KEY),
-// else the public OSRM demo server, which is for development only.
+// else the public OSRM demo server: development only, refused in production unless ALLOW_DEMO_ROUTING is set.
+// Cached in the shared store (src/lib/store.ts) by the exact points.
 export async function getRoutes(points: LatLng[]): Promise<Route[]> {
-  const key = points.map((p) => p.join(",")).join(";");
-  const hit = cache.get(key);
+  const key = `route:${points.map((p) => p.join(",")).join(";")}`;
+  const hit = await getJSON<Route[]>(key);
   if (hit) return hit;
-  const { GOOGLE_MAPS_API_KEY: google, ORS_API_KEY: ors } = process.env;
+  const { GOOGLE_MAPS_API_KEY: google, ORS_API_KEY: ors, NODE_ENV, ALLOW_DEMO_ROUTING } = process.env;
+  if (!google && !ors && NODE_ENV === "production" && !ALLOW_DEMO_ROUTING) {
+    console.error("No routing key: set GOOGLE_MAPS_API_KEY or ORS_API_KEY (the OSRM demo server is not for production)");
+    throw new RoutingError("no routing key");
+  }
+  const fetchRoutes = (p: LatLng[]) => (google ? viaGoogle(p, google) : ors ? viaOrs(p, ors) : viaOsrm(p));
   let routes: Route[];
   try {
-    routes = google ? await viaGoogle(points, google) : ors ? await viaOrs(points, ors) : await viaOsrm(points);
+    routes = await withMotorwayOption(points, await fetchRoutes(points), fetchRoutes);
   } catch (e) {
     throw new RoutingError(e instanceof Error ? e.message : String(e));
   }
-  if (cache.size > 500) cache.delete(cache.keys().next().value!);
-  cache.set(key, routes);
+  await setJSON(key, routes, CACHE_TTL_SEC);
   return routes;
+}
+
+// Routing services often offer only the shortest road (GT Road, say) for trips most people drive on a motorway.
+// For a plain A-to-B trip with no motorway option, ask once more through the nearest motorway point.
+export async function withMotorwayOption(points: LatLng[], routes: Route[], fetchRoutes: (p: LatLng[]) => Promise<Route[]>): Promise<Route[]> {
+  const usesMotorway = (r: Route) => r.steps.some((s) => roadRefs(s.ref).some((ref) => ref.startsWith("M-")));
+  if (points.length !== 2 || routes.some(usesMotorway)) return routes;
+  const via = bestMotorwayVia(points[0], points[1]);
+  if (!via) return routes;
+  try {
+    const [forced] = await fetchRoutes([points[0], [via.lat, via.lng], points[1]]);
+    return forced && usesMotorway(forced) ? [...routes.slice(0, MAX_OPTIONS - 1), forced] : routes;
+  } catch (e) {
+    console.error("motorway option failed", e); // the direct routes still answer the trip
+    return routes;
+  }
+}
+
+// The motorway point with the smallest detour, if any is within MOTORWAY_DETOUR of the direct distance.
+export function bestMotorwayVia([aLat, aLng]: LatLng, [bLat, bLng]: LatLng) {
+  const a = { lat: aLat, lng: aLng }, b = { lat: bLat, lng: bLng };
+  const direct = kmBetween(a, b);
+  return MOTORWAY_VIAS
+    .map((v) => ({ ...v, ratio: (kmBetween(a, v) + kmBetween(v, b)) / direct }))
+    .filter((v) => v.ratio <= MOTORWAY_DETOUR)
+    .sort((x, y) => x.ratio - y.ratio)[0] ?? null;
 }
 
 async function viaOsrm(points: LatLng[]): Promise<Route[]> {

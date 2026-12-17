@@ -3,11 +3,23 @@ import type { TollRoad, TollPlaza, VehicleClass } from "./data.ts";
 export type LatLng = [number, number];
 // from: index of the step's first point in the route line, when the provider gives step geometry.
 export type RouteStep = { ref: string | null; km: number; from?: number };
-type TollBase = { road: string; name: string; amount: number; trust: "verified" | "estimate"; sourceUrl: string | null };
+type TollBase = { road: string; name: string; amount: number; trust: "verified" | "estimate"; verifiedOn: string | null; sourceUrl: string | null };
 export type TollItem = (TollBase & { kind: "motorway"; km: number; lengthKm: number }) | (TollBase & { kind: "plaza" });
-// missing: road refs on the route with no toll data. noRoadNames: the route came back without road names,
+// missing: road refs on the route whose tolls are not in the total. noFare: the part of missing where we know the
+// road but not this vehicle's fare (a van at a car-only plaza). noRoadNames: the route came back without road names,
 // so no toll could be matched at all (protects against a routing provider that omits refs).
-export type TollResult = { items: TollItem[]; total: number; missing: string[]; noRoadNames: boolean };
+export type TollResult = { items: TollItem[]; total: number; missing: string[]; noFare: string[]; noRoadNames: boolean };
+
+// Repeated passes of one plaza (a return trip, two plazas sharing a name) as one row with a count.
+export function groupTolls(items: TollItem[]): { item: TollItem; count: number; amount: number }[] {
+  const groups = new Map<string, { item: TollItem; count: number; amount: number }>();
+  for (const t of items) {
+    const key = t.kind === "motorway" ? `${t.road}|${t.km.toFixed(1)}` : `${t.road}|${t.name}|${t.amount}`;
+    const g = groups.get(key);
+    if (g) { g.count++; g.amount += t.amount; } else groups.set(key, { item: t, count: 1, amount: t.amount });
+  }
+  return [...groups.values()];
+}
 
 const trustOf = (verifiedOn: string | null): TollBase["trust"] => (verifiedOn ? "verified" : "estimate");
 const MIN_GAP_KM = 5; // a shorter unnamed step (ramp, plaza lane) does not end a motorway drive
@@ -86,6 +98,7 @@ export function mergeTolls(a: TollResult, b: TollResult): TollResult {
     items: [...a.items, ...b.items],
     total: a.total + b.total,
     missing: [...new Set([...a.missing, ...b.missing])],
+    noFare: [...new Set([...a.noFare, ...b.noFare])],
     noRoadNames: a.noRoadNames || b.noRoadNames,
   };
 }
@@ -108,30 +121,30 @@ export function motorwayDrives(steps: RouteStep[]): { ref: string; km: number }[
 }
 
 // Motorway fare: km driven × full fare ÷ length, capped at the full fare. Unknown motorways go to missing.
-function motorwayTolls(steps: RouteStep[], roads: TollRoad[], cls: VehicleClass, missing: Set<string>): TollItem[] {
+function motorwayTolls(steps: RouteStep[], roads: TollRoad[], cls: VehicleClass, missing: Set<string>, noFare: Set<string>): TollItem[] {
   const items: TollItem[] = [];
   for (const drive of motorwayDrives(steps)) {
     const road = roads.find((r) => r.ref === drive.ref);
     const full = road?.fares[cls];
-    if (!road || full == null) { missing.add(drive.ref); continue; }
+    if (!road || full == null) { missing.add(drive.ref); if (road) noFare.add(drive.ref); continue; }
     items.push({
       kind: "motorway", road: road.ref, name: road.name, km: drive.km, lengthKm: road.lengthKm,
       amount: Math.round(Math.min(full, (full / road.lengthKm) * drive.km)),
-      trust: trustOf(road.verifiedOn), sourceUrl: road.sourceUrl,
+      trust: trustOf(road.verifiedOn), verifiedOn: road.verifiedOn, sourceUrl: road.sourceUrl,
     });
   }
   return items;
 }
 
 // Barrier plazas: the fixed fare for every pass. A pass with no fare for this vehicle class goes to missing.
-function plazaTolls(line: LatLng[], steps: RouteStep[], plazas: TollPlaza[], cls: VehicleClass, missing: Set<string>): TollItem[] {
+function plazaTolls(line: LatLng[], steps: RouteStep[], plazas: TollPlaza[], cls: VehicleClass, missing: Set<string>, noFare: Set<string>): TollItem[] {
   const refsAt = refsAlongLine(steps, line.length);
   return plazas.flatMap((p) => {
     const passes = plazaPasses(line, p, undefined, refsAt);
     const fare = p.fares[cls];
-    if (passes && fare == null) missing.add(p.road);
+    if (passes && fare == null) { missing.add(p.road); noFare.add(p.road); }
     if (!passes || fare == null) return [];
-    const item: TollItem = { kind: "plaza", road: p.road, name: p.name, amount: fare, trust: trustOf(p.verifiedOn), sourceUrl: p.sourceUrl };
+    const item: TollItem = { kind: "plaza", road: p.road, name: p.name, amount: fare, trust: trustOf(p.verifiedOn), verifiedOn: p.verifiedOn, sourceUrl: p.sourceUrl };
     return Array.from({ length: passes }, () => item);
   });
 }
@@ -145,10 +158,10 @@ function unknownHighways(steps: RouteStep[], plazas: TollPlaza[]): string[] {
 }
 
 export function computeTolls(line: LatLng[], steps: RouteStep[], roads: TollRoad[], plazas: TollPlaza[], cls: VehicleClass): TollResult {
-  const missing = new Set<string>();
-  const items = [...motorwayTolls(steps, roads, cls, missing), ...plazaTolls(line, steps, plazas, cls, missing)];
+  const missing = new Set<string>(), noFare = new Set<string>();
+  const items = [...motorwayTolls(steps, roads, cls, missing, noFare), ...plazaTolls(line, steps, plazas, cls, missing, noFare)];
   for (const ref of unknownHighways(steps, plazas)) missing.add(ref);
   const totalKm = steps.reduce((a, s) => a + s.km, 0);
   const noRoadNames = totalKm > MIN_KM_FOR_NAMES && !steps.some((s) => roadRefs(s.ref).length);
-  return { items, total: items.reduce((a, t) => a + t.amount, 0), missing: [...missing], noRoadNames };
+  return { items, total: items.reduce((a, t) => a + t.amount, 0), missing: [...missing], noFare: [...noFare], noRoadNames };
 }

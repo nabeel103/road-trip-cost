@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "node --test src/lib/lib.test.ts",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "next": "16.5.2",

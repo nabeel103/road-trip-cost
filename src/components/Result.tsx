@@ -1,14 +1,16 @@
 "use client";
 import { useState } from "react";
-import { VEHICLES, LIMITS, suggestedRooms } from "@/lib/data.ts";
+import { VEHICLES, LIMITS, FUEL_STALE_DAYS, daysSince, suggestedRooms } from "@/lib/data.ts";
 import { tripStops } from "@/lib/trip.ts";
+import { groupTolls } from "@/lib/tolls.ts";
 import { waysToSave } from "@/lib/savings.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { RouteOption, TripPlan } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { BreakdownBar, Button, CostRow, Notice, Slider, Stepper, TotalCard, TrustBadge } from "./ui";
 import { RouteMap } from "./RouteMap";
-import { costDetail, costLabel, costSource, mileageHint, roadLabel, routeLabel, savingText, tollDetail } from "./format";
+import { track } from "./track";
+import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, tollDetail } from "./format";
 
 const TOP_COSTS = 3;
 type Edit = (p: Partial<TripInput>, o?: { save?: boolean }) => void;
@@ -45,6 +47,7 @@ function useShare(title: string, text: string) {
   return {
     copied,
     share: async () => {
+      track("Share");
       const url = location.href;
       if (navigator.share) {
         try { await navigator.share({ title, text: `${text} ${url}`, url }); return; } catch { /* cancelled: fall through to WhatsApp */ }
@@ -53,6 +56,7 @@ function useShare(title: string, text: string) {
     },
     copy: async () => {
       await navigator.clipboard.writeText(location.href);
+      track("Copy link");
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     },
@@ -89,10 +93,11 @@ function WaysToSave({ plan, pick, setPick, trip, edit }: { plan: TripPlan; pick:
       {tips.map((s) => {
         const { title, detail } = savingText(t, s);
         return (
-          <button key={s.kind} onClick={() => (s.kind === "route" ? setPick(s.pick) : edit(s.patch))}
-            className="flex items-center justify-between gap-3 rounded-xl border-[1.5px] border-line bg-surface px-4 py-3 text-start hover:border-brand transition">
+          <button key={s.kind} onClick={() => { track("Way to save", { kind: s.kind }); if (s.kind === "route") setPick(s.pick); else edit(s.patch); }}
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border-[1.5px] border-line bg-surface px-4 py-3 text-start hover:border-brand transition">
+            {/* Wraps under the title on phones instead of squeezing it to a word a line. */}
             <span className="font-semibold">{title}</span>
-            <span className="text-sm font-semibold text-brand tabular whitespace-nowrap">{detail}</span>
+            <span className="text-sm font-semibold text-brand tabular">{detail}</span>
           </button>
         );
       })}
@@ -116,6 +121,8 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
   const lines = showAll ? result.lines : [...result.lines].sort((a, b) => b.amount - a.amount).slice(0, TOP_COSTS);
   const tollNames = tolls.items.map((x) => x.name);
   const hotel = LIMITS.roomRateSlider;
+  const unknownRoads = tolls.missing.filter((road) => !tolls.noFare.includes(road));
+  const fuelStale = daysSince(result.fuel.effectiveFrom) > FUEL_STALE_DAYS;
 
   return (
     <div className="enter basis-full min-w-0 flex flex-col gap-6">
@@ -137,7 +144,9 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
       {plan.options.length > 1 && <RoutePicker options={plan.options} pick={pick} setPick={setPick} />}
 
       {tolls.noRoadNames && <Notice tone="warning" title={r.noNamesTitle}>{r.noNamesBody}</Notice>}
-      {tolls.missing.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(tolls.missing.join(t.listSep))}</Notice>}
+      {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
+      {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}
+      {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel.effectiveFrom))}</Notice>}
 
       <div className="grid gap-6 items-start grid-cols-[repeat(auto-fit,minmax(320px,1fr))]">
         <div className="flex flex-col gap-4">
@@ -182,17 +191,17 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
           <h2 className="text-lg font-semibold m-0">{r.tollsCounted}</h2>
           <div className="rounded-2xl bg-raised border border-line px-4">
             {tolls.items.length === 0 && <p className="py-3 m-0 text-muted">{r.noTolls}</p>}
-            {tolls.items.map((item, i) => (
+            {groupTolls(tolls.items).map(({ item, count, amount }, i) => (
               <div key={i} className="flex justify-between gap-3 py-3 border-b border-line last:border-0">
                 <div>
-                  <div className="font-semibold">{item.name}</div>
+                  <div className="font-semibold">{item.name}{count > 1 && <span className="font-normal text-muted tabular"> {r.times(count)}</span>}</div>
                   <div className="text-xs text-muted">
                     {tollDetail(t, item)}
                     {item.sourceUrl && <> · <a className="text-brand" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{r.source}</a></>}
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-1">
-                  <span className="tabular font-medium">{t.rs(item.amount)}</span>
+                  <span className="tabular font-medium">{t.rs(amount)}</span>
                   <TrustBadge kind={item.trust} />
                 </div>
               </div>

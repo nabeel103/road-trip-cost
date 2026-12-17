@@ -7,6 +7,7 @@ import { LOCAL_FIELDS, type TripPlan } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { cityPlace, routeLabel } from "./format";
 import { saveRecent } from "./recent";
+import { track } from "./track";
 
 export type Screen = "intro" | "landing" | "questions" | "calc" | "result" | "error";
 export const QUESTIONS = 3;
@@ -18,12 +19,13 @@ const saveToUrl = (t: TripInput) => history.replaceState(null, "", `?${toQuery(t
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function useTrip() {
+// initial: a route page opens on the planner with its route filled in.
+export function useTrip(initial?: Partial<TripInput>) {
   const t = useT();
-  const [screen, setScreen] = useState<Screen>("intro");
+  const [screen, setScreen] = useState<Screen>(initial ? "landing" : "intro");
   const [step, setStep] = useState(0);
   // The default start and destination, named in the visitor's language.
-  const [trip, setTrip] = useState<TripInput>(() => ({ ...DEFAULT_TRIP, from: cityPlace(t, "lahore")!, to: cityPlace(t, "murree")! }));
+  const [trip, setTrip] = useState<TripInput>(() => ({ ...DEFAULT_TRIP, from: cityPlace(t, "lahore")!, to: cityPlace(t, "murree")!, ...initial }));
   const [plan, setPlan] = useState<TripPlan | null>(null);
   const [pick, setPick] = useState(0);
   const [errors, setErrors] = useState<ErrorKey[]>([]);
@@ -42,10 +44,11 @@ export function useTrip() {
       const data = await res.json();
       await new Promise((r) => setTimeout(r, Math.max(0, minWait - (Date.now() - started))));
       show(() => {
-        if (!res.ok) { setErrors(data.errors ?? ["unknown"]); setScreen("error"); return; }
+        if (!res.ok) { setErrors(data.errors ?? ["unknown"]); setScreen("error"); track("Trip failed", { error: (data.errors ?? ["unknown"])[0] }); return; }
         setPlan(data);
         if (!quiet) setPick(0);
         setScreen("result");
+        if (!quiet) track("Trip worked out", { vehicle: data.input.vehicle, trip: data.input.trip, travellers: data.input.travellers });
         saveToUrl(data.input);
         saveRecent({ q: toQuery(data.input), label: routeLabel(t, data.input), perPerson: data.options[0].result.perPerson });
       });
@@ -59,9 +62,15 @@ export function useTrip() {
     const q = new URLSearchParams(location.search);
     if (!q.has("from")) return;
     const parsed = parseTripInput(fromQuery(q));
-    if (!parsed.ok) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the URL once on first load
+    /* eslint-disable react-hooks/set-state-in-effect -- reading the URL once on first load */
+    if (!parsed.ok) {
+      // Say so, with what was wrong, instead of quietly showing the intro.
+      setErrors(["badLink", ...parsed.errors]);
+      setScreen("error");
+      return;
+    }
     setTrip(parsed.input);
+    /* eslint-enable react-hooks/set-state-in-effect */
     calculate(parsed.input);
   }, [calculate]);
 

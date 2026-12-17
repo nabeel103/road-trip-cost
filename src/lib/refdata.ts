@@ -2,6 +2,7 @@
 // From Supabase when SUPABASE_URL and SUPABASE_ANON_KEY are set (edit rows in the table editor), otherwise SEED.
 // Converts Supabase's snake_case rows into domain types here, so row shapes never leak inward.
 import type { FuelType, RefData, TollRoad, VehicleClass } from "./data.ts";
+import { cacheLife } from "next/cache";
 import plazaSeed from "./plazas.seed.json" with { type: "json" };
 
 // July 10, 2026 car rates. verifiedOn is set only when two independent reports state the figure as a car rate;
@@ -40,26 +41,35 @@ const fares = (r: Fares): Partial<Record<VehicleClass, number>> => ({
   ...(r.wagon_fare != null && { wagon: Number(r.wagon_fare) }),
 });
 
-export class RefDataError extends Error {}
-
+// Cached for about a minute (cacheLife "minutes"): a fuel price edited in Supabase shows within a minute, and a
+// busy minute costs 3 Supabase reads instead of 3 per trip.
+// If Supabase is down, the seed figures answer instead: every figure still shows its own date, and the result
+// warns when a fuel price is old (FUEL_STALE_DAYS), so nothing is passed off as current.
 export async function getRefData(): Promise<RefData> {
+  "use cache";
+  cacheLife("minutes");
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_ANON_KEY;
   if (!url || !key) return SEED;
+  try {
+    return await fromSupabase(url, key);
+  } catch (e) {
+    console.error("Supabase unavailable, using seed data", e);
+    return SEED;
+  }
+}
 
+async function fromSupabase(url: string, key: string): Promise<RefData> {
   const get = async <T,>(table: string): Promise<T[]> => {
-    try {
-      const res = await fetch(`${url}/rest/v1/${table}?select=*`, {
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } catch (e) {
-      throw new RefDataError(`Supabase ${table}: ${e instanceof Error ? e.message : e}`);
-    }
+    const res = await fetch(`${url}/rest/v1/${table}?select=*`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error(`Supabase ${table}: HTTP ${res.status}`);
+    return res.json();
   };
   const [fuel, roads, plazas] = await Promise.all([get<FuelRow>("fuel_prices"), get<RoadRow>("toll_roads"), get<PlazaRow>("toll_plazas")]);
+  if (!fuel.length) throw new Error("Supabase fuel_prices is empty");
 
   return {
     // Newest price per fuel type.

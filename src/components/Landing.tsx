@@ -10,8 +10,9 @@ import { useRecentTrips } from "./recent";
 // Re-mount a search box when its place changes from outside (popular trip, share link).
 const placeKey = (p: Place) => `${p.lat},${p.lng}`;
 
-export function LandingForm({ trip, update, start, startPopular }: {
+export function LandingForm({ trip, update, start, startPopular, title }: {
   trip: TripInput; update: (p: Partial<TripInput>) => void; start: () => void; startPopular: (p: Partial<TripInput>) => void;
+  title?: string; // a route page names its route here
 }) {
   const t = useT();
   // A new stop starts as the first listed city away from the trip's ends; the user then searches.
@@ -20,7 +21,7 @@ export function LandingForm({ trip, update, start, startPopular }: {
 
   return (
     <div className="enter min-w-0 flex flex-col gap-6">
-      <h1 className="font-display text-[40px] leading-[44px] sm:text-[58px] sm:leading-[60px] font-bold tracking-tight max-w-[12ch] m-0">{t.landing.title}</h1>
+      <h1 className="font-display text-[40px] leading-[44px] sm:text-[58px] sm:leading-[60px] font-bold tracking-tight max-w-[12ch] m-0">{title ?? t.landing.title}</h1>
       <p className="text-[17px] text-muted max-w-[44ch] m-0">{t.landing.sub}</p>
       <form className="rounded-3xl bg-raised border border-line p-5 shadow-card flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); start(); }}>
         <div className="flex flex-wrap gap-3">

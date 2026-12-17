@@ -2,7 +2,7 @@
 // Composes the journey: landing → questions → calculating → result (or error). State lives in useTrip.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import RoadScene from "./RoadScene";
 import { Button, Icon, Notice } from "./ui";
 import { LandingExtras, LandingForm } from "./Landing";
@@ -62,7 +62,8 @@ function TripError({ errors, retry, home }: { errors: ErrorKey[]; retry: () => v
           <ul className="m-0 ps-4">{errors.map((e) => <li key={e}>{t.errors[e] ?? t.errors.unknown}</li>)}</ul>
         </Notice>
         <div className="flex gap-2">
-          <Button onClick={retry}>{t.error.retry}</Button>
+          {/* A broken share link has nothing to retry: only planning again helps. */}
+          {!errors.includes("badLink") && <Button onClick={retry}>{t.error.retry}</Button>}
           <Button variant="secondary" onClick={home}>{t.error.change}</Button>
         </div>
       </div>
@@ -85,8 +86,10 @@ function LanguageSwitch() {
   );
 }
 
-export default function TripApp() {
-  const t = useTrip();
+// initial/title/children: a route page (app/[lang]/trip) opens on the planner with its route, names it in the
+// heading, and adds its own text above the footer.
+export default function TripApp({ initial, title, children }: { initial?: Partial<TripInput>; title?: string; children?: ReactNode }) {
+  const t = useTrip(initial);
   const d = useT(), locale = useLocale();
   const landing = t.screen === "landing";
   // Every screen but the result: the road drives behind, the screen's content sits on the right.
@@ -112,7 +115,7 @@ export default function TripApp() {
           <main className="mx-auto flex w-full max-w-[1180px] flex-1 justify-end p-4 pt-48 sm:p-8 sm:pt-56 lg:pt-8">
             <div key={t.screen} className="flex w-full max-w-[540px] flex-col justify-end gap-8 lg:justify-center">
               {t.screen === "intro" && <Intro begin={t.begin} />}
-              {landing && <LandingForm trip={t.trip} update={t.update} start={() => t.start()} startPopular={t.start} />}
+              {landing && <LandingForm trip={t.trip} update={t.update} start={() => t.start()} startPopular={t.start} title={title} />}
               {t.screen === "questions" && <Questions step={t.step} trip={t.trip} update={t.update} next={t.next} back={t.back} skip={t.calculate} />}
               {t.screen === "calc" && <Calculating trip={t.trip} />}
               {t.screen === "error" && <TripError errors={t.errors} retry={t.calculate} home={t.home} />}
@@ -128,6 +131,7 @@ export default function TripApp() {
         </main>
       )}
 
+      {children}
       <footer className="relative bg-surface border-t border-line px-4 sm:px-8 py-4 text-xs text-muted">
         {d.footer.before}<a href="https://www.openstreetmap.org/copyright" className="underline" target="_blank" rel="noopener">{d.footer.osm}</a>{d.footer.after}
       </footer>

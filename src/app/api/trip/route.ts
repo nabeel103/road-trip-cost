@@ -3,16 +3,16 @@
 import { parseTripInput, type ErrorKey } from "@/lib/input.ts";
 import { planTrip, tripStops, MissingFuelPriceError } from "@/lib/trip.ts";
 import { getRoutes, RoutingError } from "@/lib/routing.ts";
-import { getRefData, RefDataError } from "@/lib/refdata.ts";
+import { getRefData } from "@/lib/refdata.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
 import type { LatLng } from "@/lib/tolls.ts";
 
-const limited = rateLimiter(30); // routing calls cost money: 30 trips a minute per IP
+const limited = rateLimiter("trip", 30); // routing calls cost money: 30 trips a minute per IP
 
 const fail = (status: number, ...errors: ErrorKey[]) => Response.json({ errors }, { status });
 
 export async function POST(request: Request) {
-  if (limited(request)) return fail(429, "tooMany");
+  if (await limited(request)) return fail(429, "tooMany");
 
   let body: unknown;
   try { body = await request.json(); } catch { return fail(400, "badRequest"); }
@@ -28,7 +28,6 @@ export async function POST(request: Request) {
   } catch (e) {
     console.error("trip failed", e);
     if (e instanceof RoutingError) return fail(502, "routing");
-    if (e instanceof RefDataError) return fail(503, "refData");
     if (e instanceof MissingFuelPriceError) return fail(503, "fuelPrice");
     return fail(500, "unknown");
   }

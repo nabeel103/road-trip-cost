@@ -14,13 +14,15 @@ export const PK_BOUNDS = { minLat: 23.5, maxLat: 37.2, minLng: 60.8, maxLng: 77.
 const HILL_RADIUS_KM = 30;
 const NORTHERN_AREAS_LAT = 34.5; // north of this (Swat, Naran, Gilgit-Baltistan…) is mountain driving
 
-export const kmBetween = (a: Place, b: Place) => {
+export type Point = Pick<Place, "lat" | "lng">;
+
+export const kmBetween = (a: Point, b: Point) => {
   const k = Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
   return Math.hypot(a.lat - b.lat, (a.lng - b.lng) * k) * 111.32;
 };
 
 // ponytail: proximity to listed hill towns + a latitude line; use an elevation API if this misjudges places.
-export const isHill = (p: Place) => p.lat >= NORTHERN_AREAS_LAT || CITIES.some((c) => c.hill && kmBetween(c, p) <= HILL_RADIUS_KM);
+export const isHill = (p: Point) => p.lat >= NORTHERN_AREAS_LAT || CITIES.some((c) => c.hill && kmBetween(c, p) <= HILL_RADIUS_KM);
 
 export const cityPlace = (id: string): Place | undefined => {
   const c = CITIES.find((x) => x.id === id);
@@ -120,6 +122,9 @@ export const PEOPLE_PER_ROOM = 3;
 // The starting answer for rooms; families often share, so the traveller can change it.
 export const suggestedRooms = (travellers: number) => Math.ceil(travellers / PEOPLE_PER_ROOM);
 export const HILL_FUEL_FACTOR = 1.15; // estimate: climbing uses more fuel
+// OGRA revises fuel prices often; a price older than this gets a "may be out of date" warning on the result.
+export const FUEL_STALE_DAYS = 15;
+export const daysSince = (iso: string, now = new Date()) => Math.floor((now.getTime() - new Date(`${iso}T00:00:00Z`).getTime()) / 86_400_000);
 
 // Quick picks on the questions screen (labels in src/i18n).
 export const QUICK_TRAVELLERS = [2, 4, 6, 10];
@@ -135,6 +140,26 @@ export const POPULAR_TRIPS: { from: string; to: string; nights: number }[] = [
   { from: "lahore", to: "hunza", nights: 4 },
 ];
 
+// Route pages (/en/trip/lahore-to-murree): any two listed cities. The popular trips are prerendered and in the sitemap.
+export const routeSlug = (from: string, to: string) => `${from}-to-${to}`;
+export function parseRouteSlug(slug: string): { from: string; to: string } | null {
+  const [from, to, ...rest] = slug.split("-to-");
+  const known = (id: string | undefined) => CITIES.some((c) => c.id === id);
+  return !rest.length && from !== to && known(from) && known(to) ? { from, to: to! } : null;
+}
+
 // Destinations the intro headline rotates through, by city id.
 export const INTRO_DESTINATIONS = ["murree", "naran", "hunza", "swat", "islamabad"];
+
+// A point on each motorway (from scripts/find-motorway-vias.mjs). When the routing service offers no motorway
+// for an A-to-B trip, one more route is asked for through the nearest of these, so "via M-2" is always a choice
+// where it makes sense. Only used when the detour (straight line, via the point) is at most MOTORWAY_DETOUR × direct.
+export const MOTORWAY_VIAS: { ref: string; lat: number; lng: number }[] = [
+  { ref: "M-2", lat: 31.7477, lng: 74.0034 },
+  { ref: "M-1", lat: 33.9335, lng: 72.5017 },
+  { ref: "M-3", lat: 30.8399, lng: 72.5574 },
+  { ref: "M-4", lat: 30.5623, lng: 72.0845 },
+  { ref: "M-5", lat: 28.8516, lng: 70.5145 },
+];
+export const MOTORWAY_DETOUR = 1.3;
 

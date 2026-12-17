@@ -1,13 +1,14 @@
-// Fixed-window rate limit per client IP.
-// ponytail: per-instance memory; use a shared store (Upstash, Supabase) once there are several instances.
-export function rateLimiter(limit: number, windowMs = 60_000) {
-  const hits = new Map<string, { n: number; reset: number }>();
-  return (request: Request): boolean => {
-    const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
-    const now = Date.now();
-    if (hits.size > 10_000) for (const [k, h] of hits) if (h.reset < now) hits.delete(k); // keep memory bounded
-    const h = hits.get(ip);
-    if (!h || h.reset < now) { hits.set(ip, { n: 1, reset: now + windowMs }); return false; }
-    return ++h.n > limit;
+// Fixed-window rate limit per client IP, counted in the shared store (src/lib/store.ts), so it holds across instances.
+import { incr } from "./store.ts";
+
+// The client's IP. On Vercel, x-real-ip and x-forwarded-for are set by the platform, not the client.
+// Elsewhere, put the app behind a proxy that overwrites them, or a client could pick its own bucket.
+const clientIp = (request: Request) =>
+  request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+
+export function rateLimiter(name: string, limit: number, windowSec = 60) {
+  return async (request: Request): Promise<boolean> => {
+    const bucket = Math.floor(Date.now() / (windowSec * 1000));
+    return (await incr(`rl:${name}:${clientIp(request)}:${bucket}`, windowSec)) > limit;
   };
 }

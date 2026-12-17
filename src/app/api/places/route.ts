@@ -5,14 +5,14 @@ import { placeDetails, searchPlaces, PlacesError } from "@/lib/places.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
 import type { ErrorKey } from "@/lib/input.ts";
 
-const limited = rateLimiter(90); // typing sends a request per pause, so allow more than /api/trip
+const limited = rateLimiter("places", 90); // typing sends a request per pause, so allow more than /api/trip
 const SESSION = /^[A-Za-z0-9-]{8,64}$/;
 const PLACE_ID = /^[A-Za-z0-9_:-]{1,300}$/;
 
 const fail = (status: number, error: ErrorKey) => Response.json({ error }, { status });
 
 export async function GET(request: NextRequest) {
-  if (limited(request)) return fail(429, "tooMany");
+  if (await limited(request)) return fail(429, "tooMany");
   const params = request.nextUrl.searchParams;
   const session = params.get("session") ?? "";
   if (!SESSION.test(session)) return fail(400, "badRequest");

@@ -2,12 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { computeTrip, repriceTrip } from "./cost.ts";
-import { computeTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
+import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
 import { fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
-import { planTrip, reverseRoute, MissingFuelPriceError, type RouteData } from "./trip.ts";
+import { fuelFactorFor, planTrip, reverseRoute, MissingFuelPriceError, type RouteData } from "./trip.ts";
+import { bestMotorwayVia, withMotorwayOption } from "./routing.ts";
+import { incr, getJSON, setJSON } from "./store.ts";
 import { decodePolyline } from "./polyline.ts";
 import { waysToSave } from "./savings.ts";
-import { cityPlace, isHill, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
+import { cityPlace, daysSince, isHill, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
 
 const P = (id: string) => cityPlace(id)!;
 
@@ -15,7 +17,7 @@ const petrol: FuelPrice = { fuel: "petrol", price: 313, effectiveFrom: "2026-12-
 const m2: TollRoad = { ref: "M-2", name: "M-2", lengthKm: 359, fares: { car: 1430, wagon: 2390 }, verifiedOn: "2026-07-06", sourceUrl: null };
 const ref: RefData = { fuel: [petrol], roads: [m2], plazas: [] };
 const base: TripInput = { from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0 };
-const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noRoadNames: false });
+const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noFare: [], noRoadNames: false });
 const amounts = (lines: { category: string; amount: number }[]) => Object.fromEntries(lines.map((l) => [l.category, l.amount]));
 
 test("cost: fuel, food, stay, parking, per person", () => {
@@ -152,8 +154,8 @@ test("places: start and destination closer than 1 km are the same place", () => 
 
 test("hills: near a listed hill town or in the far north", () => {
   assert.equal(isHill(P("murree")), true);
-  assert.equal(isHill({ name: "Bhurban", lat: 33.96, lng: 73.45 }), true); // ~7 km from Murree
-  assert.equal(isHill({ name: "Kalam", lat: 35.49, lng: 72.58 }), true); // north of 34.5°
+  assert.equal(isHill({ lat: 33.96, lng: 73.45 }), true); // Bhurban, ~7 km from Murree
+  assert.equal(isHill({ lat: 35.49, lng: 72.58 }), true); // Kalam, north of 34.5°
   assert.equal(isHill(P("lahore")), false);
 });
 
@@ -192,6 +194,7 @@ test("tolls: a van at a plaza with only a car rate is flagged, not silently free
   const r = computeTolls([[31.69, 74.27], [31.71, 74.27]], [{ ref: "N-5", km: 30 }], [], [plaza], "wagon");
   assert.equal(r.total, 0);
   assert.deepEqual(r.missing, ["N-5"]);
+  assert.deepEqual(r.noFare, ["N-5"]); // we know the road, not the van rate: the message says so
 });
 
 test("tolls: a motorway crossing over a highway plaza is not charged; driving along that highway is", () => {
@@ -246,4 +249,60 @@ test("ways to save: priced with the real maths, biggest first, no road tip when 
   assert.ok(tips.some((t) => t.kind === "route" && t.save === 2260));
   assert.ok(!waysToSave(base, [opt(2860), opt(600, ["M-9"])], 0).some((t) => t.kind === "route"));
   assert.ok(waysToSave({ ...base, style: "eco", nights: 0 }, [opt(0)], 0).every((t) => t.kind === "share"));
+});
+
+test("hills: the fuel extra is scaled by the share of the route in the hills", () => {
+  // 3 equal legs on the plains (Lahore→north), then 1 leg up to Murree: a quarter of the line is hilly.
+  const line: LatLng[] = [[31.5, 74.0], [32.0, 74.0], [32.5, 74.0], [33.0, 74.0]].map(([la, ln]) => [la, ln] as LatLng);
+  const flat = fuelFactorFor([P("lahore"), P("murree")], line);
+  assert.equal(flat, 1); // none of these points is near a hill town
+  const up: LatLng[] = [[33.6, 73.0], [33.65, 73.1], [33.7, 73.2], [33.75, 73.3], [33.9, 73.39]]; // last leg reaches Murree
+  const f = fuelFactorFor([P("islamabad"), P("murree")], up);
+  assert.ok(f > 1 && f < 1.15, `partly hilly route: ${f}`);
+  assert.equal(fuelFactorFor([P("lahore"), P("murree")]), 1.15); // no line: the old whole-trip rule
+});
+
+test("tolls: repeated passes of one plaza are grouped with a count", () => {
+  const plaza = { kind: "plaza" as const, road: "N-5", name: "Chenab", amount: 100, trust: "estimate" as const, verifiedOn: null, sourceUrl: null };
+  const m2 = { kind: "motorway" as const, road: "M-2", name: "M-2", km: 359, lengthKm: 359, amount: 1430, trust: "verified" as const, verifiedOn: "2026-07-10", sourceUrl: null };
+  const g = groupTolls([plaza, m2, plaza, m2]);
+  assert.deepEqual(g.map((x) => [x.item.name, x.count, x.amount]), [["Chenab", 2, 200], ["M-2", 2, 2860]]);
+});
+
+test("motorway option: asked for only when no route uses a motorway and the detour is small", async () => {
+  const lahore: LatLng = [31.5204, 74.3587], murree: LatLng = [33.907, 73.3943], karachi: LatLng = [24.8607, 67.0011], hyderabad: LatLng = [25.396, 68.3578];
+  assert.equal(bestMotorwayVia(lahore, murree)?.ref, "M-2");
+  assert.equal(bestMotorwayVia(karachi, hyderabad), null); // no listed motorway near the way
+  const gt: RouteData = { km: 342, minutes: 275, line: [], steps: [{ ref: "N-5", km: 300 }] };
+  const viaM2: RouteData = { km: 429, minutes: 299, line: [], steps: [{ ref: "M-2", km: 338 }] };
+  let asked: LatLng[] | null = null;
+  const fetchRoutes = async (p: LatLng[]) => { asked = p; return [viaM2]; };
+  assert.deepEqual(await withMotorwayOption([lahore, murree], [gt], fetchRoutes), [gt, viaM2]);
+  assert.equal(asked!.length, 3); // through the M-2 point
+  asked = null;
+  assert.deepEqual(await withMotorwayOption([lahore, murree], [viaM2], fetchRoutes), [viaM2]); // already has one
+  assert.deepEqual(await withMotorwayOption([lahore, [32.5, 73.5], murree], [gt], fetchRoutes), [gt]); // stops: no
+  assert.equal(asked, null);
+  const failing = async () => { throw new Error("down"); };
+  assert.deepEqual(await withMotorwayOption([lahore, murree], [gt], failing), [gt]); // the direct route still answers
+});
+
+test("store: memory fallback counts, expires and caches JSON", async () => {
+  assert.equal(await incr("t:count", 60), 1);
+  assert.equal(await incr("t:count", 60), 2);
+  await setJSON("t:json", { a: 1 }, 60);
+  assert.deepEqual(await getJSON("t:json"), { a: 1 });
+  await setJSON("t:old", 1, -1); // already expired
+  assert.equal(await getJSON("t:old"), null);
+});
+
+test("fuel: days since a price took effect", () => {
+  assert.equal(daysSince("2026-12-01", new Date("2026-12-17T10:00:00Z")), 16);
+  assert.equal(daysSince("2026-12-17", new Date("2026-12-17T10:00:00Z")), 0);
+});
+
+test("input: a damaged share link fails with keys the screen can explain", () => {
+  const r = parseTripInput(fromQuery(new URLSearchParams("from=31.5,74.3,Lahore&to=nowhere&vehicle=sedan")));
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.ok(r.errors.includes("to"));
 });

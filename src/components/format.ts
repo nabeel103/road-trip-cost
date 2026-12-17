@@ -44,9 +44,11 @@ export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInp
 }
 
 export const costSource = (t: Dict, line: CostLine, r: TripResult) =>
-  line.category === "fuel" ? `${r.fuel.source}, ${dateLabel(t, r.fuel.effectiveFrom)}` : line.category === "toll" ? t.cost.nha : undefined;
+  line.category === "fuel" ? `${r.fuel.source}, ${dateLabel(t, r.fuel.effectiveFrom)}` : line.category === "toll" ? t.cost.tollSource : undefined;
 
+// What the toll covers, then how sure we are of its rate (data honesty: every toll figure shows its date).
 export function tollDetail(t: Dict, item: TollItem): string {
-  if (item.kind === "plaza") return t.cost.plaza(item.road);
-  return item.km >= item.lengthKm * 0.95 ? t.cost.fullLength : t.cost.part(Math.round(item.km), item.lengthKm);
+  const what = item.kind === "plaza" ? t.cost.plaza(item.road)
+    : item.km >= item.lengthKm * 0.95 ? t.cost.fullLength : t.cost.part(Math.round(item.km), item.lengthKm);
+  return `${what} · ${item.verifiedOn ? t.cost.verifiedOn(dateLabel(t, item.verifiedOn)) : t.cost.unverified}`;
 }

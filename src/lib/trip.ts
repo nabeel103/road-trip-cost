@@ -1,5 +1,5 @@
 // Use case: turns validated input + fetched routes + reference data into priced route options. Pure.
-import { VEHICLES, HILL_FUEL_FACTOR, isHill, type Place, type RefData } from "./data.ts";
+import { VEHICLES, HILL_FUEL_FACTOR, isHill, kmBetween, type Place, type RefData } from "./data.ts";
 import type { TripInput } from "./input.ts";
 import { computeTolls, mainRoad, mergeTolls, type LatLng, type RouteStep, type TollResult } from "./tolls.ts";
 import { computeTrip, type TripResult } from "./cost.ts";
@@ -13,9 +13,19 @@ export function tripStops(input: TripInput): Place[] {
   return [input.from, ...input.stops, input.to];
 }
 
-// Hills (Murree, Naran…) use more fuel; applies when any place on the trip is in the hills.
-export function fuelFactorFor(places: Place[]): number {
-  return places.some(isHill) ? HILL_FUEL_FACTOR : 1;
+// Hills (Murree, Naran…) use more fuel, but only on the stretch that climbs: the extra is scaled by the share of
+// the route line in the hills (Lahore–Murree: the last ~60 km of 340, not all of it).
+// Without a route line (some providers, tests), any hill place on the trip counts the whole drive.
+export function fuelFactorFor(places: Place[], line: LatLng[] = []): number {
+  if (line.length < 2) return places.some(isHill) ? HILL_FUEL_FACTOR : 1;
+  let hillKm = 0, allKm = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = { lat: line[i - 1][0], lng: line[i - 1][1] }, b = { lat: line[i][0], lng: line[i][1] };
+    const km = kmBetween(a, b);
+    allKm += km;
+    if (isHill(b)) hillKm += km;
+  }
+  return allKm ? Math.round((1 + (HILL_FUEL_FACTOR - 1) * (hillKm / allKm)) * 1000) / 1000 : 1;
 }
 
 // Price changes that don't alter the road can be re-priced without routing again.
@@ -39,7 +49,6 @@ export function planTrip(input: TripInput, routes: RouteData[], ref: RefData): T
   const vehicle = VEHICLES.find((v) => v.id === input.vehicle)!;
   const fuel = ref.fuel.find((f) => f.fuel === input.fuel);
   if (!fuel) throw new MissingFuelPriceError(input.fuel);
-  const fuelFactor = fuelFactorFor(places);
   const isReturn = input.trip === "return";
 
   const options = routes.map((r) => {
@@ -54,7 +63,7 @@ export function planTrip(input: TripInput, routes: RouteData[], ref: RefData): T
       roadName: ref.roads.find((x) => x.ref === road)?.name ?? null,
       minutes: Math.round(r.minutes),
       tolls,
-      result: computeTrip(input, { km: r.km * (isReturn ? 2 : 1), fuel, fuelFactor, tolls }),
+      result: computeTrip(input, { km: r.km * (isReturn ? 2 : 1), fuel, fuelFactor: fuelFactorFor(places, r.line), tolls }),
     };
   });
 

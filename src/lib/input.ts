@@ -28,7 +28,7 @@ export type InputError =
   | "from" | "to" | "samePlace" | "stops" | "trip" | "vehicle" | "fuel" | "mileage"
   | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "style" | "roomRate" | "extra";
 // Everything the API routes (and the browser, for "network") can report.
-export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "refData" | "fuelPrice" | "placeNotFound" | "placesDown" | "unknown" | "network";
+export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "fuelPrice" | "badLink" | "placeNotFound" | "placesDown" | "unknown" | "network";
 
 const MAX_NAME = 100;
 const SAME_PLACE_KM = 1;
