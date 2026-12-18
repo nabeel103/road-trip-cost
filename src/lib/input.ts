@@ -1,8 +1,9 @@
 // Validates untrusted trip input (request body or share-link query) at the trust boundary.
 // Errors are keys, not text: the browser shows them in the visitor's language (src/i18n).
-import { VEHICLES, FUELS, STYLES, PK_BOUNDS, LIMITS, cityPlace, kmBetween, type FuelType, type Place, type StyleId } from "./data.ts";
+import { VEHICLES, FUELS, STYLES, LIMITS, HOME_COUNTRY, cityPlace, hasLocalData, kmBetween, type FuelType, type Place, type StyleId } from "./data.ts";
 
 export type TripInput = {
+  country: string; // ISO code of the start: its currency, and whether the app has its own prices (hasLocalData)
   from: Place;
   to: Place;
   stops: Place[];
@@ -14,21 +15,24 @@ export type TripInput = {
   nights: number;
   rooms: number | null; // hotel rooms; null = suggested from travellers
   style: StyleId;
-  roomRate: number | null; // rupees per room per night; null = the style's typical rate
-  extra: number; // other costs the user adds, rupees
+  roomRate: number | null; // per room per night; null = the style's typical rate (needed outside HOME_COUNTRY)
+  food: number | null; // per person per day; null = the style's typical amount (needed outside HOME_COUNTRY)
+  fuelPrice: number | null; // per litre; null = the latest price we hold (needed where we hold none)
+  extra: number; // other costs the user adds
   hire: boolean; // a hired vehicle with driver instead of their own
   month: number | null; // 1–12, when they travel: hill hotel season and pass closures; null = not said
 };
 
 // The answers a first visit starts with; every question shows them already filled in.
 export const DEFAULT_TRIP: TripInput = {
-  from: cityPlace("lahore")!, to: cityPlace("murree")!, stops: [], trip: "return", vehicle: "sedan", fuel: "petrol",
+  country: HOME_COUNTRY, food: null, fuelPrice: null, from: cityPlace("lahore")!, to: cityPlace("murree")!, stops: [], trip: "return", vehicle: "sedan", fuel: "petrol",
   mileage: 12, travellers: 4, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0, hire: false, month: null,
 };
 
 export type InputError =
   | "from" | "to" | "samePlace" | "stops" | "trip" | "vehicle" | "fuel" | "mileage"
-  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "style" | "roomRate" | "extra" | "hire" | "month";
+  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "style" | "roomRate" | "extra" | "hire" | "month"
+  | "country" | "food" | "fuelPriceIn";
 // Everything the API routes (and the browser, for "network") can report.
 export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "fuelPrice" | "badLink" | "placeNotFound" | "placesDown" | "unknown" | "network";
 
@@ -41,8 +45,12 @@ const int = (v: unknown, min: number, max: number) => {
 };
 const blank = (v: unknown) => v == null || v === "";
 
-const inPakistan = (lat: number, lng: number) =>
-  lat >= PK_BOUNDS.minLat && lat <= PK_BOUNDS.maxLat && lng >= PK_BOUNDS.minLng && lng <= PK_BOUNDS.maxLng;
+const onEarth = (lat: number, lng: number) => Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+const COUNTRY = /^[A-Z]{2}$/;
+const money = (v: unknown, min: number, max: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 100) / 100 : null;
+};
 
 // A place is { name, lat, lng }, a share-link string "lat,lng,name", or a listed city id (older links).
 export function parsePlace(v: unknown): Place | null {
@@ -54,7 +62,7 @@ export function parsePlace(v: unknown): Place | null {
   const { name, lat, lng } = v as Record<string, unknown>;
   const la = Number(lat), ln = Number(lng);
   const clean = typeof name === "string" ? name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_NAME) : "";
-  if (!clean || !Number.isFinite(la) || !Number.isFinite(ln) || !inPakistan(la, ln)) return null;
+  if (!clean || !Number.isFinite(la) || !Number.isFinite(ln) || !onEarth(la, ln)) return null;
   return { name: clean, lat: Math.round(la * 1e5) / 1e5, lng: Math.round(ln * 1e5) / 1e5 };
 }
 
@@ -97,13 +105,24 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
   const style = typeof raw.style === "string" && Object.hasOwn(STYLES, raw.style) ? (raw.style as StyleId) : null;
   if (!style) errors.push("style");
 
-  const roomRate = blank(raw.roomRate) ? null : int(raw.roomRate, L.roomRate.min, L.roomRate.max);
-  if (!blank(raw.roomRate) && roomRate == null) errors.push("roomRate");
+  // Older links have no country: they were all made in Pakistan.
+  const country = blank(raw.country) ? HOME_COUNTRY : typeof raw.country === "string" && COUNTRY.test(raw.country) ? raw.country : null;
+  if (!country) errors.push("country");
+  const local = country != null && hasLocalData(country);
 
-  const extra = blank(raw.extra) ? 0 : int(raw.extra, L.extra.min, L.extra.max);
+  // Without our own figures for the country, the traveller's hotel, food and fuel prices are required.
+  const roomRate = blank(raw.roomRate) ? null : money(raw.roomRate, L.roomRate.min, L.roomRate.max);
+  if ((!blank(raw.roomRate) && roomRate == null) || (country && !local && roomRate == null && nights)) errors.push("roomRate");
+  const food = blank(raw.food) ? null : money(raw.food, L.food.min, L.food.max);
+  if ((!blank(raw.food) && food == null) || (country && !local && food == null)) errors.push("food");
+  const fuelPrice = blank(raw.fuelPrice) ? null : money(raw.fuelPrice, L.fuelPrice.min, L.fuelPrice.max);
+  if ((!blank(raw.fuelPrice) && fuelPrice == null) || (country && !local && fuelPrice == null)) errors.push("fuelPriceIn");
+
+  const extra = blank(raw.extra) ? 0 : money(raw.extra, L.extra.min, L.extra.max);
   if (extra == null) errors.push("extra");
 
-  const hire = blank(raw.hire) || raw.hire === false || raw.hire === "0" ? false : raw.hire === true || raw.hire === "1" ? true : null;
+  // Hire rates are known only where we hold local figures.
+  const hire = blank(raw.hire) || raw.hire === false || raw.hire === "0" ? false : (raw.hire === true || raw.hire === "1") && local ? true : null;
   if (hire == null) errors.push("hire");
   const month = blank(raw.month) ? null : int(raw.month, 1, 12);
   if (!blank(raw.month) && month == null) errors.push("month");
@@ -112,7 +131,7 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
   return {
     ok: true,
     input: {
-      from: from!, to: to!, stops: stops as Place[], trip: trip!, vehicle: vehicle!.id, fuel: fuel!, mileage: mileage!,
+      country: country!, food, fuelPrice, from: from!, to: to!, stops: stops as Place[], trip: trip!, vehicle: vehicle!.id, fuel: fuel!, mileage: mileage!,
       travellers: travellers!, nights: nights!, rooms, style: style!, roomRate, extra: extra!, hire: hire!, month,
     },
   };
@@ -133,6 +152,9 @@ export function toQuery(i: TripInput): string {
   q.set("style", i.style);
   if (i.rooms != null) q.set("rooms", String(i.rooms));
   if (i.roomRate != null) q.set("roomRate", String(i.roomRate));
+  if (i.food != null) q.set("food", String(i.food));
+  if (i.fuelPrice != null) q.set("fuelPrice", String(i.fuelPrice));
+  if (i.country !== HOME_COUNTRY) q.set("country", i.country);
   if (i.extra) q.set("extra", String(i.extra));
   if (i.hire) q.set("hire", "1");
   if (i.month != null) q.set("month", String(i.month));

@@ -12,7 +12,8 @@ import { Result } from "./Result";
 import { routeLabel } from "./format";
 import { useTrip, type Screen } from "./useTrip";
 import type { ErrorKey, TripInput } from "@/lib/input.ts";
-import { useLocale, useT } from "@/i18n/I18n.tsx";
+import { CurrencyProvider, useLocale, useT } from "@/i18n/I18n.tsx";
+import { currencyOf } from "@/lib/data.ts";
 import { LANGUAGE_NAMES, LOCALES } from "@/i18n/locales.ts";
 
 // How far through the journey the toy car is on each screen (0 = start, 1 = destination). null = drive freely.
@@ -97,6 +98,8 @@ export default function TripApp({ initial, title, children }: { initial?: Partia
   const stage = t.screen !== "result";
 
   return (
+    // Money on every screen is in the currency of the trip's country.
+    <CurrencyProvider currency={currencyOf(t.trip.country)}>
     <div className="min-h-screen flex flex-col">
       <header className="relative z-10 h-16 flex items-center px-4 sm:px-8 border-b border-line bg-raised">
         <Link href={`/${locale}`} onClick={t.intro} className="font-display text-xl font-bold text-ink no-underline">{d.appName}</Link>
@@ -136,5 +139,6 @@ export default function TripApp({ initial, title, children }: { initial?: Partia
         {d.footer.before}<a href="https://www.openstreetmap.org/copyright" className="underline" target="_blank" rel="noopener">{d.footer.osm}</a>{d.footer.after}
       </footer>
     </div>
+    </CurrencyProvider>
   );
 }

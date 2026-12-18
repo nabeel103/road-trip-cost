@@ -5,19 +5,23 @@ import { computeTrip, repriceTrip } from "./cost.ts";
 import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
 import { fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
 import { closedPasses, fuelFactorFor, passesOn, planTrip, reverseRoute, MissingFuelPriceError, type RouteData } from "./trip.ts";
-import { bestMotorwayVia, withMotorwayOption } from "./routing.ts";
+import { bestMotorwayVia, googleToll, withMotorwayOption } from "./routing.ts";
+import { withCurrency } from "../i18n/locales.ts";
 import { incr, getJSON, setJSON } from "./store.ts";
 import { decodePolyline } from "./polyline.ts";
 import { waysToSave } from "./savings.ts";
-import { cityPlace, daysSince, isHill, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
+import { cityPlace, currencyOf, daysSince, isHill, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
 
 const P = (id: string) => cityPlace(id)!;
 
 const petrol: FuelPrice = { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA", sourceUrl: "" };
 const m2: TollRoad = { ref: "M-2", name: "M-2", lengthKm: 359, fares: { car: 1430, wagon: 2390 }, verifiedOn: "2026-07-06", sourceUrl: null };
 const ref: RefData = { fuel: [petrol], roads: [m2], plazas: [] };
-const base: TripInput = { from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0, hire: false, month: null };
-const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noFare: [], noRoadNames: false });
+const base: TripInput = { country: "PK", from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, food: null, fuelPrice: null, extra: 0, hire: false, month: null };
+const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noFare: [], noRoadNames: false, unknown: false });
+// A trip in Germany: no figures of our own there, so the traveller's prices are required.
+const berlin = { name: "Berlin", lat: 52.52, lng: 13.405 }, munich = { name: "Munich", lat: 48.137, lng: 11.575 };
+const abroad: TripInput = { ...base, country: "DE", from: berlin, to: munich, fuelPrice: 1.8, roomRate: 110, food: 40 };
 const amounts = (lines: { category: string; amount: number }[]) => Object.fromEntries(lines.map((l) => [l.category, l.amount]));
 
 test("cost: fuel, food, stay, parking, per person", () => {
@@ -114,7 +118,7 @@ test("planTrip: missing fuel price is an error, never a zero cost", () => {
   assert.throws(() => planTrip(base, [route], { ...ref, fuel: [] }), MissingFuelPriceError);
   // The chosen fuel is priced, not the vehicle's usual one.
   const diesel: FuelPrice = { ...petrol, fuel: "diesel", price: 341 };
-  assert.equal(planTrip({ ...base, fuel: "diesel" }, [route], { ...ref, fuel: [petrol, diesel] }).options[0].result.fuel.price, 341);
+  assert.equal(planTrip({ ...base, fuel: "diesel" }, [route], { ...ref, fuel: [petrol, diesel] }).options[0].result.fuelPrice, 341);
   assert.equal(parseTripInput({ ...base, fuel: "kerosene" }).ok, false);
   const blankFuel = parseTripInput({ ...base, fuel: "" }); // older links: the vehicle's usual fuel
   assert.ok(blankFuel.ok && blankFuel.input.fuel === "petrol");
@@ -137,8 +141,9 @@ test("input: prototype keys are not accepted as a style", () => {
   assert.equal(parseTripInput({ ...base, style: "toString" }).ok, false);
 });
 
-test("places: inside Pakistan only, names cleaned, old city-id links still work", () => {
-  assert.equal(parsePlace({ name: "Dubai", lat: 25.2, lng: 55.27 }), null); // outside Pakistan
+test("places: anywhere on Earth, names cleaned, old city-id links still work", () => {
+  assert.deepEqual(parsePlace({ name: "Dubai", lat: 25.2, lng: 55.27 }), { name: "Dubai", lat: 25.2, lng: 55.27 }); // anywhere
+  assert.equal(parsePlace({ name: "Nowhere", lat: 95, lng: 10 }), null);
   assert.equal(parsePlace({ name: "", lat: 31.5, lng: 74.3 }), null);
   assert.equal(parsePlace({ name: "x", lat: "NaN", lng: 74.3 }), null);
   assert.equal(parsePlace({ name: "Lahore\u0000\n", lat: 31.5, lng: 74.3 })?.name, "Lahore");
@@ -176,7 +181,8 @@ test("reprice: changing fuel average re-prices without new route data", () => {
 });
 
 test("input: hotel price outside the allowed range is rejected", () => {
-  assert.equal(parseTripInput({ ...base, roomRate: 50 }).ok, false);
+  assert.equal(parseTripInput({ ...base, roomRate: 0 }).ok, false); // any currency, so only nonsense is out of range
+  assert.equal(parseTripInput({ ...base, roomRate: "abc" }).ok, false);
   assert.equal(parseTripInput({ ...base, roomRate: "" }).ok, true);
 });
 
@@ -343,4 +349,57 @@ test("input: a damaged share link fails with keys the screen can explain", () =>
   const r = parseTripInput(fromQuery(new URLSearchParams("from=31.5,74.3,Lahore&to=nowhere&vehicle=sedan")));
   assert.equal(r.ok, false);
   if (!r.ok) assert.ok(r.errors.includes("to"));
+});
+
+test("any country: the traveller's prices are required where we hold none, and survive the share link", () => {
+  const r = parseTripInput(fromQuery(new URLSearchParams(toQuery(abroad))));
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(r.input, abroad);
+  const bare = parseTripInput({ ...abroad, fuelPrice: null, roomRate: null, food: null });
+  assert.ok(!bare.ok && ["fuelPriceIn", "roomRate", "food"].every((e) => bare.errors.includes(e as never)));
+  assert.ok(parseTripInput({ ...abroad, roomRate: null, nights: 0 }).ok); // a day trip needs no hotel price
+  assert.ok(!parseTripInput({ ...abroad, hire: true }).ok); // no hire rates outside Pakistan
+  assert.ok(!parseTripInput({ ...abroad, country: "Germany" }).ok);
+  const old = parseTripInput(fromQuery(new URLSearchParams(toQuery(base)))); // no country in the link: Pakistan
+  assert.ok(old.ok && old.input.country === "PK" && !toQuery(base).includes("country"));
+});
+
+test("any country: typed prices, no parking or hill rules, tolls from the route provider", () => {
+  const out = { km: 585, minutes: 360, line: [[52.52, 13.405], [48.137, 11.575]] as LatLng[], steps: [{ ref: "A 9", km: 585 }] };
+  const plan = planTrip(abroad, [{ ...out, toll: { amount: 12.5, currency: "EUR" } }], { ...ref, fuel: [] });
+  const o = plan.options[0], by = amounts(o.result.lines);
+  assert.equal(by.fuel, Math.round((1170 / 12) * 1.8)); // return: 1,170 km at the typed price
+  assert.equal(by.toll, 26); // 12.50 each way, rounded
+  assert.equal(by.food, 5 * 3 * 40);
+  assert.equal(by.stay, 2 * 2 * 110);
+  assert.equal(by.parking, undefined);
+  assert.equal(o.result.fuelFactor, 1); // Germany is north of 34.5° but not Pakistan's hills
+  assert.equal(o.result.lines.find((l) => l.category === "fuel")?.trust, "yours");
+  assert.equal(o.tolls.unknown, false);
+  // Unknown to the provider, priced in another currency, or with no price: not counted, and said so.
+  for (const toll of [undefined, { amount: 9, currency: "CHF" }, { amount: null, currency: "" }]) {
+    const t = planTrip(abroad, [{ ...out, toll }], ref).options[0].tolls;
+    assert.ok(t.unknown && t.total === 0);
+  }
+  assert.equal(planTrip(abroad, [{ ...out, toll: null }], ref).options[0].tolls.unknown, false); // no tolls on the road
+  // Pakistan keeps its own fuel price and toll data, whatever the provider says.
+  assert.equal(planTrip(base, [{ ...route, toll: { amount: 5, currency: "USD" } }], ref).options[0].tolls.items[0].road, "M-2");
+});
+
+test("google tolls: no tollInfo means no tolls, tollInfo without a price means unknown", () => {
+  assert.equal(googleToll({}), null);
+  assert.deepEqual(googleToll({ travelAdvisory: { tollInfo: {} } }), { amount: null, currency: "" });
+  assert.deepEqual(googleToll({ travelAdvisory: { tollInfo: { estimatedPrice: [{ currencyCode: "EUR", units: "12", nanos: 500000000 }] } } }), { amount: 12.5, currency: "EUR" });
+});
+
+test("money: rupees keep their own format, other currencies use the platform's", () => {
+  assert.equal(currencyOf("DE"), "EUR");
+  assert.equal(currencyOf("GB"), "GBP");
+  assert.equal(currencyOf("ZZ"), null);
+  const t = { dateLocale: "en-GB", rs: (n: number) => `Rs ${n}`, lakh: (x: string) => x };
+  assert.equal(withCurrency(t, "PKR").rs(5), "Rs 5");
+  assert.equal(withCurrency(t, "EUR").rs(1234.4), "€1,234");
+  assert.equal(withCurrency(t, "EUR").rs(1.8), "€1.80"); // a litre of fuel keeps its cents
+  assert.equal(withCurrency(t, "EUR").rs(40), "€40");
+  assert.equal(withCurrency(t, null).rs(1234), "1,234");
 });

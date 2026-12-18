@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Pakistan Travel Cost design tokens (from the design system). Use tokens, never hex, in components. */
+/* Road Trip Cost design tokens (from the design system). Use tokens, never hex, in components. */
 :root {
   --surface: #f7f4ee;
   --surface-raised: #ffffff;

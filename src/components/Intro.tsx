@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { INTRO_DESTINATIONS } from "@/lib/data.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { Button } from "./ui";
-import { cityPlace, shortName } from "./format";
+import { cityPlace, shortName, tForQuery } from "./format";
 import { useRecentTrips } from "./recent";
 
 const ROTATE_MS = 2600;
@@ -40,7 +40,7 @@ export function Intro({ begin }: { begin: (destinationId: string) => void }) {
         {last && (
           <a href={`?${last.q}`} className="self-start rounded-2xl border border-line bg-raised/95 px-4 py-3 no-underline text-ink shadow-card hover:border-brand">
             <span className="block text-sm text-muted">{t.intro.lastTrip}</span>
-            <span className="block font-semibold">{last.label}, {t.each(t.rs(last.perPerson))}</span>
+            <span className="block font-semibold">{last.label}, {t.each(tForQuery(t, last.q).rs(last.perPerson))}</span>
           </a>
         )}
     </div>

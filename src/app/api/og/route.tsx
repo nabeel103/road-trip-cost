@@ -4,9 +4,10 @@
 // nearest listed city's English name, or left out. Bundle an Urdu-capable renderer if Urdu previews matter.
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
-import { CITIES, kmBetween, type Place } from "@/lib/data.ts";
+import { CITIES, currencyOf, kmBetween, type Place } from "@/lib/data.ts";
+import { withCurrency } from "@/i18n/locales.ts";
 import { fromQuery, parseTripInput } from "@/lib/input.ts";
-import { planTrip, tripStops } from "@/lib/trip.ts";
+import { planTrip, tripStops, needsRouteTolls } from "@/lib/trip.ts";
 import { getRoutes } from "@/lib/routing.ts";
 import { getRefData } from "@/lib/refdata.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
@@ -25,14 +26,14 @@ async function summary(query: URLSearchParams) {
   const parsed = parseTripInput(fromQuery(query));
   if (!parsed.ok) return null;
   const points: LatLng[] = tripStops(parsed.input).map((c) => [c.lat, c.lng]);
-  const [routes, ref] = await Promise.all([getRoutes(points), getRefData()]);
+  const [routes, ref] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData()]);
   const { input, options } = planTrip(parsed.input, routes, ref);
   const cheapest = options.reduce((a, b) => (b.result.total < a.result.total ? b : a)).result;
   const names = tripStops(input).map(latinName);
   return {
     route: names.every(Boolean) ? names.join(" → ") : null,
-    total: t.rs(cheapest.total),
-    perPerson: t.rs(cheapest.perPerson),
+    total: withCurrency(t, currencyOf(input.country)).rs(cheapest.total),
+    perPerson: withCurrency(t, currencyOf(input.country)).rs(cheapest.perPerson),
     who: `${t.people(input.travellers)} · ${t.nightsLabel(input.nights)}`,
   };
 }

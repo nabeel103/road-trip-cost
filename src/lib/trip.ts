@@ -1,10 +1,12 @@
 // Use case: turns validated input + fetched routes + reference data into priced route options. Pure.
-import { VEHICLES, HILL_FUEL_FACTOR, SEASONAL_PASSES, PASS_RADIUS_KM, isHill, kmBetween, type Place, type RefData } from "./data.ts";
+import { VEHICLES, HILL_FUEL_FACTOR, SEASONAL_PASSES, PASS_RADIUS_KM, currencyOf, hasLocalData, isHill, kmBetween, type Place, type RefData } from "./data.ts";
 import type { TripInput } from "./input.ts";
-import { computeTolls, mainRoad, mergeTolls, type LatLng, type RouteStep, type TollResult } from "./tolls.ts";
+import { computeTolls, mainRoad, mergeTolls, routeTolls, type LatLng, type RouteStep, type RouteToll, type TollResult } from "./tolls.ts";
 import { computeTrip, type TripResult } from "./cost.ts";
 
-export type RouteData = { km: number; minutes: number; line: LatLng[]; steps: RouteStep[] };
+// toll: the provider's toll estimate, asked for only where we hold no toll data of our own (see needsRouteTolls).
+export type RouteData = { km: number; minutes: number; line: LatLng[]; steps: RouteStep[]; toll?: RouteToll };
+export const needsRouteTolls = (input: TripInput) => !hasLocalData(input.country);
 // passes: seasonal mountain passes on the road (SEASONAL_PASSES ids); the result warns for the month chosen.
 export type RouteOption = { road: string | null; roadName: string | null; minutes: number; tolls: TollResult; passes: string[]; result: TripResult };
 export type TripPlan = { input: TripInput; places: string[]; options: RouteOption[] };
@@ -30,7 +32,7 @@ export function fuelFactorFor(places: Place[], line: LatLng[] = []): number {
 }
 
 // Price changes that don't alter the road can be re-priced without routing again.
-export const LOCAL_FIELDS = ["mileage", "roomRate", "extra", "nights", "rooms", "travellers", "style", "hire", "month"] as const;
+export const LOCAL_FIELDS = ["mileage", "roomRate", "extra", "nights", "rooms", "travellers", "style", "hire", "month", "food", "fuelPrice"] as const;
 
 export class MissingFuelPriceError extends Error {}
 
@@ -48,16 +50,19 @@ export function reverseRoute(r: Pick<RouteData, "line" | "steps">): Pick<RouteDa
 export function planTrip(input: TripInput, routes: RouteData[], ref: RefData): TripPlan {
   const places = tripStops(input);
   const vehicle = VEHICLES.find((v) => v.id === input.vehicle)!;
-  const fuel = ref.fuel.find((f) => f.fuel === input.fuel);
-  if (!fuel) throw new MissingFuelPriceError(input.fuel);
+  const local = hasLocalData(input.country);
+  // Our fuel prices are for the home country only; elsewhere the traveller's price (required there) is used.
+  const fuel = local ? ref.fuel.find((f) => f.fuel === input.fuel) ?? null : null;
+  if (!fuel && input.fuelPrice == null) throw new MissingFuelPriceError(input.fuel);
   const isReturn = input.trip === "return";
 
   const options = routes.map((r) => {
     const toll = (line: LatLng[], steps: RouteStep[]) => computeTolls(line, steps, ref.roads, ref.plazas, vehicle.tollClass);
     // The way back is the same road reversed; tolls are recomputed so one-direction plazas count correctly.
-    const out = toll(r.line, r.steps);
+    // Outside the home country our toll data does not apply: the routing provider's estimate is used instead.
     const back = reverseRoute(r);
-    const tolls = isReturn ? mergeTolls(out, toll(back.line, back.steps)) : out;
+    const tolls = !local ? routeTolls(r.toll, isReturn ? 2 : 1, currencyOf(input.country))
+      : isReturn ? mergeTolls(toll(r.line, r.steps), toll(back.line, back.steps)) : toll(r.line, r.steps);
     const road = mainRoad(r.steps);
     return {
       road,

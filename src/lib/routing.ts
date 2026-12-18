@@ -1,5 +1,5 @@
 // Adapter: driving routes from Google Routes, OpenRouteService or OSRM, converted to the use case's RouteData.
-import { roadRefs, type LatLng } from "./tolls.ts";
+import { roadRefs, type LatLng, type RouteToll } from "./tolls.ts";
 import { decodePolyline } from "./polyline.ts";
 import { MOTORWAY_VIAS, MOTORWAY_DETOUR, kmBetween } from "./data.ts";
 import { getJSON, setJSON } from "./store.ts";
@@ -14,8 +14,10 @@ export class RoutingError extends Error {}
 // Provider: Google Routes when GOOGLE_MAPS_API_KEY is set, else OpenRouteService (ORS_API_KEY),
 // else the public OSRM demo server: development only, refused in production unless ALLOW_DEMO_ROUTING is set.
 // Cached in the shared store (src/lib/store.ts) by the exact points.
-export async function getRoutes(points: LatLng[]): Promise<Route[]> {
-  const key = `route:${points.map((p) => p.join(",")).join(";")}`;
+// tolls: also ask for the provider's toll estimate (Google only; it bills that at a higher tier, so only where we
+// hold no toll data). The motorway option is for the home country's motorways, so it is skipped then.
+export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[]> {
+  const key = `route:${tolls ? "tolls:" : ""}${points.map((p) => p.join(",")).join(";")}`;
   const hit = await getJSON<Route[]>(key);
   if (hit) return hit;
   const { GOOGLE_MAPS_API_KEY: google, ORS_API_KEY: ors, NODE_ENV, ALLOW_DEMO_ROUTING } = process.env;
@@ -23,10 +25,10 @@ export async function getRoutes(points: LatLng[]): Promise<Route[]> {
     console.error("No routing key: set GOOGLE_MAPS_API_KEY or ORS_API_KEY (the OSRM demo server is not for production)");
     throw new RoutingError("no routing key");
   }
-  const fetchRoutes = (p: LatLng[]) => (google ? viaGoogle(p, google) : ors ? viaOrs(p, ors) : viaOsrm(p));
+  const fetchRoutes = (p: LatLng[]) => (google ? viaGoogle(p, google, tolls) : ors ? viaOrs(p, ors) : viaOsrm(p));
   let routes: Route[];
   try {
-    routes = await withMotorwayOption(points, await fetchRoutes(points), fetchRoutes);
+    routes = tolls ? await fetchRoutes(points) : await withMotorwayOption(points, await fetchRoutes(points), fetchRoutes);
   } catch (e) {
     throw new RoutingError(e instanceof Error ? e.message : String(e));
   }
@@ -109,18 +111,30 @@ type GoogleRoute = {
   duration: string; // "1234s"
   polyline: { encodedPolyline: string };
   legs: { steps: { distanceMeters?: number; navigationInstruction?: { instructions?: string } }[] }[];
+  travelAdvisory?: { tollInfo?: { estimatedPrice?: { currencyCode: string; units?: string; nanos?: number }[] } };
 };
 const waypoint = ([latitude, longitude]: LatLng) => ({ location: { latLng: { latitude, longitude } } });
 
-async function viaGoogle(points: LatLng[], key: string): Promise<Route[]> {
+// Google's toll answer: no tollInfo = no tolls expected; tollInfo without a price = tolls, price unknown.
+export function googleToll(r: Pick<GoogleRoute, "travelAdvisory">): RouteToll {
+  const info = r.travelAdvisory?.tollInfo;
+  if (!info) return null;
+  const [p] = info.estimatedPrice ?? [];
+  return p ? { amount: Number(p.units ?? 0) + (p.nanos ?? 0) / 1e9, currency: p.currencyCode } : { amount: null, currency: "" };
+}
+
+const FIELDS = "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction.instructions";
+
+async function viaGoogle(points: LatLng[], key: string, tolls: boolean): Promise<Route[]> {
   const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-Goog-Api-Key": key,
-      "X-Goog-FieldMask": "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction.instructions",
+      "X-Goog-FieldMask": tolls ? `${FIELDS},routes.travelAdvisory.tollInfo` : FIELDS,
     },
     body: JSON.stringify({
+      ...(tolls && { extraComputations: ["TOLLS"] }),
       origin: waypoint(points[0]),
       destination: waypoint(points.at(-1)!),
       intermediates: points.slice(1, -1).map(waypoint),
@@ -140,5 +154,6 @@ async function viaGoogle(points: LatLng[], key: string): Promise<Route[]> {
     minutes: parseInt(r.duration, 10) / 60,
     line: decodePolyline(r.polyline.encodedPolyline),
     steps: r.legs.flatMap((l) => l.steps.map((s) => ({ ref: s.navigationInstruction?.instructions ?? null, km: (s.distanceMeters ?? 0) / 1000 }))),
+    ...(tolls && { toll: googleToll(r) }),
   }));
 }

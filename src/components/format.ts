@@ -1,11 +1,14 @@
 // Presentation: builds user-facing text from domain numbers. Logic lives here once; words come from the dictionary (t).
-import { CITIES, DRIVER_PER_NIGHT, kmBetween, type Place, type Vehicle } from "@/lib/data.ts";
+import { CITIES, DRIVER_PER_NIGHT, HOME_COUNTRY, currencyOf, kmBetween, type Place, type Vehicle } from "@/lib/data.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { CostLine, TripResult } from "@/lib/cost.ts";
 import type { TollItem } from "@/lib/tolls.ts";
 import type { Saving } from "@/lib/savings.ts";
 import { DICTS, type Dict } from "@/i18n/index.ts";
-import { LOCALES } from "@/i18n/locales.ts";
+import { LOCALES, withCurrency } from "@/i18n/locales.ts";
+
+// The dictionary with money in a saved trip's currency (recent-trip cards: each may be from another country).
+export const tForQuery = (t: Dict, q: string) => withCurrency(t, currencyOf(new URLSearchParams(q).get("country") ?? HOME_COUNTRY));
 
 export const lakh = (t: Dict, n: number) => (n >= 100000 ? t.lakh((n / 100000).toFixed(2).replace(/\.?0+$/, "")) : null);
 // "2026-12-12" → "12 Dec 2026"
@@ -16,7 +19,7 @@ export const mileageHint = (t: Dict, v: Vehicle) => (v.id === "other" ? t.mileag
 // A built-in city with its name in the visitor's language.
 export const cityPlace = (t: Dict, id: string): Place | undefined => {
   const c = CITIES.find((x) => x.id === id);
-  return c && { name: t.cities[id] ?? c.name, lat: c.lat, lng: c.lng };
+  return c && { name: t.cities[id] ?? c.name, lat: c.lat, lng: c.lng, cc: HOME_COUNTRY };
 };
 // A listed city named in any language becomes its name in this one. Share links and recent trips carry the name
 // they were made in, so a link made on /en showed "Lahore سے Murree" on /ur. Other places keep their own name.
@@ -42,11 +45,11 @@ export function savingText(t: Dict, s: Saving): { title: string; detail: string 
   return { title, detail: t.saving.save(t.rs(s.save)) };
 }
 
-export const costLabel = (t: Dict, line: CostLine, r: TripResult) => (line.category === "fuel" ? t.fuels[r.fuel.fuel] : t.categories[line.category]);
+export const costLabel = (t: Dict, line: CostLine, trip: TripInput) => (line.category === "fuel" ? t.fuels[trip.fuel] : t.categories[line.category]);
 
 export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInput, tollNames: string[]): string {
   switch (line.category) {
-    case "fuel": return t.cost.fuel(t.km(r.km), t.litres(Math.round(r.litres)), t.rs(r.fuel.price), r.fuelFactor > 1 ? Math.round((r.fuelFactor - 1) * 100) : 0);
+    case "fuel": return t.cost.fuel(t.km(r.km), t.litres(Math.round(r.litres)), t.rs(r.fuelPrice), r.fuelFactor > 1 ? Math.round((r.fuelFactor - 1) * 100) : 0);
     case "toll": return tollNames.length ? [...new Set(tollNames)].join(t.listSep) : t.cost.noTolls;
     case "food": return t.cost.food(t.people(trip.travellers), t.days(r.days), t.rs(r.rates.foodPerPersonDay));
     case "stay": return trip.nights ? t.cost.stay(t.nights(trip.nights), t.rooms(r.rooms), t.rs(r.rates.roomPerNight)) + (r.peakSeason ? t.cost.peak : "") : t.cost.dayTrip;
@@ -56,11 +59,17 @@ export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInp
   }
 }
 
-export const costSource = (t: Dict, line: CostLine, r: TripResult) =>
-  line.category === "fuel" ? `${r.fuel.source}, ${dateLabel(t, r.fuel.effectiveFrom)}` : line.category === "toll" ? t.cost.tollSource : undefined;
+// Where a figure comes from. A price the traveller typed needs none (its badge says "Your input").
+export function costSource(t: Dict, line: CostLine, r: TripResult, localTolls: boolean) {
+  if (line.category === "fuel") return r.fuel && line.trust !== "yours" ? `${r.fuel.source}, ${dateLabel(t, r.fuel.effectiveFrom)}` : undefined;
+  if (line.category === "toll") return localTolls ? t.cost.tollSource : t.cost.tollSourceRoute;
+}
+
+export const tollName = (t: Dict, item: TollItem) => (item.kind === "route" ? t.cost.routeToll : item.name);
 
 // What the toll covers, then how sure we are of its rate (data honesty: every toll figure shows its date).
 export function tollDetail(t: Dict, item: TollItem): string {
+  if (item.kind === "route") return t.cost.routeTollDetail;
   const what = item.kind === "plaza" ? t.cost.plaza(item.road)
     : item.km >= item.lengthKm * 0.95 ? t.cost.fullLength : t.cost.part(Math.round(item.km), item.lengthKm);
   return `${what} · ${item.verifiedOn ? t.cost.verifiedOn(dateLabel(t, item.verifiedOn)) : t.cost.unverified}`;

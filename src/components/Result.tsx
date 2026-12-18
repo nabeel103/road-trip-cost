@@ -1,17 +1,17 @@
 "use client";
 import { useState } from "react";
-import { VEHICLES, LIMITS, FUEL_STALE_DAYS, SEASONAL_PASSES, daysSince, suggestedRooms } from "@/lib/data.ts";
+import { VEHICLES, LIMITS, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
 import { closedPasses, tripStops } from "@/lib/trip.ts";
-import { groupTolls } from "@/lib/tolls.ts";
+import { groupTolls, tollsIncomplete } from "@/lib/tolls.ts";
 import { waysToSave } from "@/lib/savings.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { RouteOption, TripPlan } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
-import { BreakdownBar, Button, CostRow, Notice, Slider, Stepper, TotalCard, TrustBadge, radioKeys } from "./ui";
+import { BreakdownBar, Button, CostRow, Notice, NumberField, Slider, Stepper, TotalCard, TrustBadge, radioKeys } from "./ui";
 import { RouteMap } from "./RouteMap";
-import { MonthPicker } from "./Questions";
+import { MonthPicker, OwnPrices } from "./Questions";
 import { track } from "./track";
-import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, tollDetail } from "./format";
+import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, tollDetail, tollName } from "./format";
 
 const TOP_COSTS = 3;
 type Edit = (p: Partial<TripInput>, o?: { save?: boolean }) => void;
@@ -19,7 +19,7 @@ type Edit = (p: Partial<TripInput>, o?: { save?: boolean }) => void;
 function RoutePicker({ options, pick, setPick }: { options: RouteOption[]; pick: number; setPick: (i: number) => void }) {
   const t = useT(), r = t.result;
   // A total with tolls missing isn't comparable, so it can't be called cheapest.
-  const complete = options.filter((o) => !o.tolls.missing.length && !o.tolls.noRoadNames);
+  const complete = options.filter((o) => !tollsIncomplete(o.tolls));
   const cheapestTotal = Math.min(...complete.map((o) => o.result.total));
   const fastestMinutes = Math.min(...options.map((o) => o.minutes));
   return (
@@ -27,7 +27,7 @@ function RoutePicker({ options, pick, setPick }: { options: RouteOption[]; pick:
       <h2 className="text-lg font-semibold m-0">{r.chooseRoad}</h2>
       <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(220px,1fr))]" role="radiogroup" aria-label={r.route} onKeyDown={radioKeys}>
         {options.map((o, i) => {
-          const incomplete = o.tolls.missing.length > 0 || o.tolls.noRoadNames;
+          const incomplete = tollsIncomplete(o.tolls);
           const tags = [o.minutes === fastestMinutes && r.fastest, complete.length > 1 && !incomplete && o.result.total === cheapestTotal && r.cheapest].filter(Boolean);
           return (
             <button key={`${o.road}-${i}`} role="radio" aria-checked={i === pick} tabIndex={i === pick ? 0 : -1} onClick={() => setPick(i)}
@@ -62,25 +62,6 @@ function useShare(title: string, text: string) {
       setTimeout(() => setCopied(false), 2000);
     },
   };
-}
-
-function NumberField({ label, sub, prefix, value, min, max, step, onCommit }: {
-  label: string; sub: string; prefix?: string; value: number; min: number; max: number; step: number; onCommit: (n: number) => void;
-}) {
-  return (
-    <label className="flex items-center justify-between gap-3">
-      <span>
-        <span className="block font-semibold">{label}</span>
-        <span className="block text-sm text-muted">{sub}</span>
-      </span>
-      <span className="flex items-center gap-1">
-        {prefix && <span className="text-muted">{prefix}</span>}
-        <input type="number" inputMode="decimal" min={min} max={max} step={step} defaultValue={value || ""} placeholder="0" key={value}
-          className="w-28 min-h-12 rounded-xl border-[1.5px] border-line-strong px-3 text-end text-[17px] tabular"
-          onBlur={(e) => { const n = Number(e.target.value) || 0; if (n >= min && n <= max && n !== value) onCommit(n); }} />
-      </span>
-    </label>
-  );
 }
 
 // Different for every trip, priced with the real maths, applied with one tap (Hooked: a variable reward).
@@ -166,10 +147,11 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
   const legs = trip.trip === "return" ? 2 : 1;
   const { share, copy, copied } = useShare(r.shareTitle, r.shareText(route, t.rs(result.total), t.rs(result.perPerson), trip.travellers));
   const lines = showAll ? result.lines : [...result.lines].sort((a, b) => b.amount - a.amount).slice(0, TOP_COSTS);
-  const tollNames = tolls.items.map((x) => x.name);
+  const local = hasLocalData(trip.country);
+  const tollNames = tolls.items.map((x) => tollName(t, x));
   const hotel = LIMITS.roomRateSlider;
   const unknownRoads = tolls.missing.filter((road) => !tolls.noFare.includes(road));
-  const fuelStale = daysSince(result.fuel.effectiveFrom) > FUEL_STALE_DAYS;
+  const fuelStale = result.fuel != null && trip.fuelPrice == null && daysSince(result.fuel.effectiveFrom) > FUEL_STALE_DAYS;
 
   return (
     <div className="enter basis-full min-w-0 flex flex-col gap-6">
@@ -193,7 +175,8 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
       {tolls.noRoadNames && <Notice tone="warning" title={r.noNamesTitle}>{r.noNamesBody}</Notice>}
       {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
       {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}
-      {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel.effectiveFrom))}</Notice>}
+      {tolls.unknown && <Notice tone="warning" title={r.unknownTollsTitle}>{r.unknownTollsBody}</Notice>}
+      {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel!.effectiveFrom))}</Notice>}
       <PassNotices passes={option.passes} month={trip.month} />
 
       <div className="grid gap-6 items-start grid-cols-[repeat(auto-fit,minmax(320px,1fr))]">
@@ -211,18 +194,23 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
             <Slider label={r.yourAverage} sub={mileageHint(t, vehicle)}
               value={trip.mileage} min={LIMITS.mileage.min} max={LIMITS.mileage.max} step={LIMITS.mileage.step} format={t.kmPerL}
               onChange={(n) => edit({ mileage: n }, { save: false })} onCommit={(n) => edit({ mileage: n })} />
+            {/* Our own prices: a slider over the typical range. Elsewhere: the traveller's prices, never cleared here
+                (an empty one would fall back to our rupee figures). */}
+            {!local && <OwnPrices trip={trip} update={(p) => { if (Object.values(p).every((v) => v != null)) edit(p); }} />}
             {trip.nights > 0 && (
               <>
-                <Slider label={r.hotelPrice} sub={r.perRoomNight}
-                  value={result.rates.roomPerNight} min={hotel.min} max={Math.max(hotel.max, result.rates.roomPerNight)} step={hotel.step}
-                  format={(n) => r.aNight(t.rs(n))} onChange={(n) => edit({ roomRate: n }, { save: false })} onCommit={(n) => edit({ roomRate: n })} />
+                {local && (
+                  <Slider label={r.hotelPrice} sub={r.perRoomNight}
+                    value={result.rates.roomPerNight} min={hotel.min} max={Math.max(hotel.max, result.rates.roomPerNight)} step={hotel.step}
+                    format={(n) => r.aNight(t.rs(n))} onChange={(n) => edit({ roomRate: n }, { save: false })} onCommit={(n) => edit({ roomRate: n })} />
+                )}
                 <Stepper label={t.questions.stay.rooms} sub={result.rooms === suggested ? t.questions.stay.suggested(t.people(trip.travellers)) : t.questions.stay.wouldSuggest(suggested)}
                   value={result.rooms} min={LIMITS.rooms.min} max={trip.travellers} onChange={(n) => edit({ rooms: n === suggested ? null : n })} />
               </>
             )}
-            <MonthPicker trip={trip} update={(p) => edit(p)} flat />
-            <NumberField label={r.otherCosts} sub={r.otherSub} prefix={r.currency} value={trip.extra}
-              min={LIMITS.extra.min} max={LIMITS.extra.max} step={LIMITS.extra.step} onCommit={(n) => edit({ extra: Math.round(n) })} />
+            {local && <MonthPicker trip={trip} update={(p) => edit(p)} flat />}
+            <NumberField label={r.otherCosts} sub={r.otherSub} prefix={local ? r.currency : currencyOf(trip.country)} value={trip.extra || null}
+              min={LIMITS.extra.min} max={LIMITS.extra.max} onCommit={(n) => edit({ extra: n ?? 0 })} />
           </div>
         </div>
 
@@ -231,7 +219,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
           <BreakdownBar lines={result.lines} />
           <div className="rounded-2xl bg-raised border border-line px-4">
             {lines.map((l) => (
-              <CostRow key={l.category} line={l} label={costLabel(t, l, result)} detail={costDetail(t, l, result, trip, tollNames)} source={costSource(t, l, result)} />
+              <CostRow key={l.category} line={l} label={costLabel(t, l, trip)} detail={costDetail(t, l, result, trip, tollNames)} source={costSource(t, l, result, local)} />
             ))}
           </div>
           <Button variant="quiet" icon={showAll ? "back" : "down"} className="self-start" onClick={() => setShowAll(!showAll)}>
@@ -244,7 +232,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
             {groupTolls(tolls.items).map(({ item, count, amount }, i) => (
               <div key={i} className="flex justify-between gap-3 py-3 border-b border-line last:border-0">
                 <div>
-                  <div className="font-semibold">{item.name}{count > 1 && <span className="font-normal text-muted tabular"> {r.times(count)}</span>}</div>
+                  <div className="font-semibold">{tollName(t, item)}{count > 1 && <span className="font-normal text-muted tabular"> {r.times(count)}</span>}</div>
                   <div className="text-xs text-muted">
                     {tollDetail(t, item)}
                     {item.sourceUrl && <> · <a className="text-brand" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{r.source}</a></>}
@@ -257,7 +245,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
               </div>
             ))}
           </div>
-          <p className="text-xs text-muted m-0">{r.tagNote}</p>
+          {local && <p className="text-xs text-muted m-0">{r.tagNote}</p>}
         </div>
       </div>
     </div>

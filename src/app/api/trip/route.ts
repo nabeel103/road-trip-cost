@@ -1,7 +1,7 @@
 // Delivery: rate limit, validate, fetch, call the use case, map errors to HTTP. No business rules here.
 // Errors are keys (ErrorKey); the browser shows them in the visitor's language.
 import { parseTripInput, type ErrorKey } from "@/lib/input.ts";
-import { planTrip, tripStops, MissingFuelPriceError } from "@/lib/trip.ts";
+import { planTrip, tripStops, needsRouteTolls, MissingFuelPriceError } from "@/lib/trip.ts";
 import { getRoutes, RoutingError } from "@/lib/routing.ts";
 import { getRefData } from "@/lib/refdata.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
 
   try {
     const points: LatLng[] = tripStops(parsed.input).map((c) => [c.lat, c.lng]);
-    const [routes, ref] = await Promise.all([getRoutes(points), getRefData()]);
+    const [routes, ref] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData()]);
     return Response.json(planTrip(parsed.input, routes, ref));
   } catch (e) {
     console.error("trip failed", e);

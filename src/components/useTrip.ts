@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_TRIP, fromQuery, parseTripInput, toQuery, type ErrorKey, type TripInput } from "@/lib/input.ts";
 import { repriceTrip } from "@/lib/cost.ts";
+import { hasLocalData } from "@/lib/data.ts";
 import { LOCAL_FIELDS, type TripPlan } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { cityPlace, localizeTrip, routeLabel } from "./format";
@@ -19,6 +20,15 @@ const saveToUrl = (t: TripInput) => history.replaceState(null, "", `?${toQuery(t
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// The start sets the trip's country (currency, and whether we hold prices there). Prices typed for another
+// country are in the wrong currency, so they are cleared, and hire is kept only where we know its rates.
+function withPatch(x: TripInput, patch: Partial<TripInput>): TripInput {
+  const next = { ...x, ...patch };
+  const cc = patch.from?.cc;
+  if (!cc || cc === x.country) return next;
+  return { ...next, country: cc, fuelPrice: null, roomRate: null, food: null, hire: next.hire && hasLocalData(cc) };
+}
+
 // initial: a route page opens on the planner with its route filled in.
 export function useTrip(initial?: Partial<TripInput>) {
   const t = useT();
@@ -31,7 +41,7 @@ export function useTrip(initial?: Partial<TripInput>) {
   const [errors, setErrors] = useState<ErrorKey[]>([]);
   const request = useRef(0); // only the latest request may update the screen
 
-  const update = useCallback((patch: Partial<TripInput>) => setTrip((x) => ({ ...x, ...patch })), []);
+  const update = useCallback((patch: Partial<TripInput>) => setTrip((x) => withPatch(x, patch)), []);
 
   const calculate = useCallback(async (input: TripInput, quiet = false) => {
     const id = ++request.current;
@@ -88,7 +98,7 @@ export function useTrip(initial?: Partial<TripInput>) {
     // Edits on the result screen. Price-only changes (fuel average, hotel price…) re-price instantly
     // in the browser with the same pure maths as the server; anything else asks the server quietly.
     edit: (patch: Partial<TripInput>, { save = true } = {}) => {
-      const next = { ...shown, ...patch };
+      const next = withPatch(shown, patch);
       setTrip(next);
       if (!isLocal(patch) || !plan) { calculate(next, true); return; }
       setPlan({ ...plan, input: next, options: plan.options.map((o) => ({ ...o, result: repriceTrip(next, o.result, o.tolls) })) });

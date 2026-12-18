@@ -4,7 +4,7 @@ import { fromQuery, parseTripInput, type TripInput } from "@/lib/input.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { Button, Icon } from "./ui";
 import { PlaceInput } from "./PlaceInput";
-import { cityPlace, localizeTrip, routeLabel, shortName } from "./format";
+import { cityPlace, localizeTrip, routeLabel, shortName, tForQuery } from "./format";
 import { useRecentTrips } from "./recent";
 
 // Re-mount a search box when its place changes from outside (popular trip, share link).
@@ -80,7 +80,7 @@ export function LandingExtras() {
         {recent.map((r) => (
           <a key={r.q} href={`?${r.q}`} className="rounded-2xl border border-line bg-raised p-4 flex flex-col gap-1 no-underline text-ink hover:border-brand transition">
             <span className="font-semibold">{recentLabel(r.q) ?? r.label}</span>
-            <span className="text-sm text-muted tabular">{t.each(t.rs(r.perPerson))}</span>
+            <span className="text-sm text-muted tabular">{t.each(tForQuery(t, r.q).rs(r.perPerson))}</span>
           </a>
         ))}
       </div>

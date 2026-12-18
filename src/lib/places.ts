@@ -1,16 +1,13 @@
-// Adapter: place search. Google Places API (New) when GOOGLE_MAPS_API_KEY is set, otherwise the built-in city list.
-// The key stays on the server. A session token groups one search + one details call into a single billed session.
-import { CITIES, PK_BOUNDS, type Place } from "./data.ts";
+// Adapter: place search, worldwide. Google Places API (New) when GOOGLE_MAPS_API_KEY is set, otherwise the built-in
+// (Pakistan) city list. The key stays on the server. A session token groups one search + one details call into a
+// single billed session. Details carry the place's country code, which sets the trip's currency and prices.
+import { CITIES, HOME_COUNTRY, cityPlace, type Place } from "./data.ts";
 
 export type Suggestion = { id: string; main: string; secondary: string };
 export class PlacesError extends Error {}
 
 const CITY_PREFIX = "city:";
 const MAX_RESULTS = 6;
-// Bias results to Pakistan.
-const PAKISTAN_RECT = {
-  rectangle: { low: { latitude: PK_BOUNDS.minLat, longitude: PK_BOUNDS.minLng }, high: { latitude: PK_BOUNDS.maxLat, longitude: PK_BOUNDS.maxLng } },
-};
 
 const cityMatches = (q: string): Suggestion[] => {
   const s = q.trim().toLowerCase();
@@ -38,7 +35,7 @@ export async function searchPlaces(q: string, session: string): Promise<Suggesti
   if (!key) return cityMatches(q);
   const data = await google("places:autocomplete", key, {
     method: "POST",
-    body: JSON.stringify({ input: q, sessionToken: session, includedRegionCodes: ["pk"], locationRestriction: PAKISTAN_RECT }),
+    body: JSON.stringify({ input: q, sessionToken: session }),
   });
   type Prediction = { placeId: string; text?: { text: string }; structuredFormat?: { mainText?: { text: string }; secondaryText?: { text: string } } };
   return ((data.suggestions ?? []) as { placePrediction?: Prediction }[])
@@ -48,13 +45,12 @@ export async function searchPlaces(q: string, session: string): Promise<Suggesti
 }
 
 export async function placeDetails(id: string, session: string): Promise<Place | null> {
-  if (id.startsWith(CITY_PREFIX)) {
-    const c = CITIES.find((x) => x.id === id.slice(CITY_PREFIX.length));
-    return c ? { name: c.name, lat: c.lat, lng: c.lng } : null;
-  }
+  if (id.startsWith(CITY_PREFIX)) { const c = cityPlace(id.slice(CITY_PREFIX.length)); return c ? { ...c, cc: HOME_COUNTRY } : null; }
   const key = process.env.GOOGLE_MAPS_API_KEY;
   if (!key) return null;
-  const data = await google(`places/${encodeURIComponent(id)}?sessionToken=${encodeURIComponent(session)}`, key, { fieldMask: "displayName,location" });
+  const data = await google(`places/${encodeURIComponent(id)}?sessionToken=${encodeURIComponent(session)}`, key, { fieldMask: "displayName,location,addressComponents" });
   if (!data.location) return null;
-  return { name: data.displayName?.text ?? "Selected place", lat: data.location.latitude, lng: data.location.longitude };
+  type Part = { shortText?: string; types?: string[] };
+  const cc = ((data.addressComponents ?? []) as Part[]).find((p) => p.types?.includes("country"))?.shortText;
+  return { name: data.displayName?.text ?? "Selected place", lat: data.location.latitude, lng: data.location.longitude, ...(cc && /^[A-Z]{2}$/.test(cc) && { cc }) };
 }

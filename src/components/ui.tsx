@@ -1,5 +1,5 @@
 "use client";
-// Small UI kit built from the Pakistan Travel Cost design system.
+// Small UI kit built from the Road Trip Cost design system.
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import type { Category, CostLine, Trust } from "@/lib/cost.ts";
 
@@ -126,6 +126,30 @@ export function Stepper({ label, sub, value, min, max, onChange }: { label: stri
         <Icon name="plus" />
       </button>
     </div>
+  );
+}
+
+// A money amount typed by the traveller. Saved as they type, once it is in range; empty = null (not given).
+export function NumberField({ label, sub, prefix, value, min, max, step = "any", onCommit }: {
+  label: string; sub: string; prefix?: string | null; value: number | null; min: number; max: number; step?: number | "any"; onCommit: (n: number | null) => void;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-3">
+      <span>
+        <span className="block font-semibold">{label}</span>
+        <span className="block text-sm text-muted">{sub}</span>
+      </span>
+      <span className="flex items-center gap-1">
+        {prefix && <span className="text-muted">{prefix}</span>}
+        <input type="number" inputMode="decimal" min={min} max={max} step={step} defaultValue={value ?? ""} placeholder="0"
+          className="w-28 min-h-12 rounded-xl border-[1.5px] border-line-strong bg-surface px-3 text-end text-[17px] tabular"
+          onChange={(e) => {
+            const raw = e.target.value.trim(), n = Number(raw);
+            if (!raw) onCommit(null);
+            else if (Number.isFinite(n) && n >= min && n <= max && n !== value) onCommit(n);
+          }} />
+      </span>
+    </label>
   );
 }
 

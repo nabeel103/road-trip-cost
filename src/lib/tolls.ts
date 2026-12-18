@@ -4,11 +4,31 @@ export type LatLng = [number, number];
 // from: index of the step's first point in the route line, when the provider gives step geometry.
 export type RouteStep = { ref: string | null; km: number; from?: number };
 type TollBase = { road: string; name: string; amount: number; trust: "verified" | "estimate"; verifiedOn: string | null; sourceUrl: string | null };
-export type TollItem = (TollBase & { kind: "motorway"; km: number; lengthKm: number }) | (TollBase & { kind: "plaza" });
+// route: Google's toll estimate for one drive of the whole route (countries without our own toll data).
+export type TollItem = (TollBase & { kind: "motorway"; km: number; lengthKm: number }) | (TollBase & { kind: "plaza" }) | (TollBase & { kind: "route" });
 // missing: road refs on the route whose tolls are not in the total. noFare: the part of missing where we know the
 // road but not this vehicle's fare (a van at a car-only plaza). noRoadNames: the route came back without road names,
 // so no toll could be matched at all (protects against a routing provider that omits refs).
-export type TollResult = { items: TollItem[]; total: number; missing: string[]; noFare: string[]; noRoadNames: boolean };
+// unknown: the route may have tolls we have no price for (no toll data for the country, or Google gave no price).
+export type TollResult = { items: TollItem[]; total: number; missing: string[]; noFare: string[]; noRoadNames: boolean; unknown: boolean };
+
+// A total with tolls missing must never be passed off as complete (or called the cheapest road).
+export const tollsIncomplete = (t: TollResult) => t.missing.length > 0 || t.noRoadNames || t.unknown;
+
+// The routing provider's toll estimate for one drive: undefined = it cannot tell, null = no tolls,
+// amount null = tolls with no price known.
+export type RouteToll = { amount: number | null; currency: string } | null | undefined;
+
+// Tolls from the provider's estimate, for countries without our own toll data. A return trip pays it twice.
+// A price in another currency (a trip over a border) is not added up: it counts as unknown.
+export function routeTolls(toll: RouteToll, drives: number, currency: string | null): TollResult {
+  const none = { items: [], total: 0, missing: [], noFare: [], noRoadNames: false };
+  if (toll === null) return { ...none, unknown: false };
+  if (toll === undefined || toll.amount == null || toll.currency !== currency) return { ...none, unknown: true };
+  const item: TollItem = { kind: "route", road: "", name: "", amount: Math.round(toll.amount), trust: "estimate", verifiedOn: null, sourceUrl: null };
+  const items = Array.from({ length: drives }, () => item);
+  return { ...none, items, total: item.amount * drives, unknown: false };
+}
 
 // Repeated passes of one plaza (a return trip, two plazas sharing a name) as one row with a count.
 export function groupTolls(items: TollItem[]): { item: TollItem; count: number; amount: number }[] {
@@ -100,6 +120,7 @@ export function mergeTolls(a: TollResult, b: TollResult): TollResult {
     missing: [...new Set([...a.missing, ...b.missing])],
     noFare: [...new Set([...a.noFare, ...b.noFare])],
     noRoadNames: a.noRoadNames || b.noRoadNames,
+    unknown: a.unknown || b.unknown,
   };
 }
 
@@ -163,5 +184,5 @@ export function computeTolls(line: LatLng[], steps: RouteStep[], roads: TollRoad
   for (const ref of unknownHighways(steps, plazas)) missing.add(ref);
   const totalKm = steps.reduce((a, s) => a + s.km, 0);
   const noRoadNames = totalKm > MIN_KM_FOR_NAMES && !steps.some((s) => roadRefs(s.ref).length);
-  return { items, total: items.reduce((a, t) => a + t.amount, 0), missing: [...missing], noFare: [...noFare], noRoadNames };
+  return { items, total: items.reduce((a, t) => a + t.amount, 0), missing: [...missing], noFare: [...noFare], noRoadNames, unknown: false };
 }

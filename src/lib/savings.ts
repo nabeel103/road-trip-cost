@@ -1,6 +1,7 @@
 // Ways to make this trip cheaper, priced with the same maths as the estimate. Pure: no I/O.
 import { repriceTrip } from "./cost.ts";
 import { LIMITS } from "./data.ts";
+import { tollsIncomplete } from "./tolls.ts";
 import type { TripInput } from "./input.ts";
 import type { RouteOption } from "./trip.ts";
 
@@ -13,7 +14,7 @@ const MIN_SAVE = 500; // smaller differences aren't worth changing plans for
 const MIN_SHARE_DROP = 200;
 const MAX_TIPS = 3;
 
-const comparable = (o: RouteOption) => !o.tolls.missing.length && !o.tolls.noRoadNames;
+const comparable = (o: RouteOption) => !tollsIncomplete(o.tolls);
 
 export function waysToSave(i: TripInput, options: RouteOption[], pick: number): Saving[] {
   const cur = options[pick];

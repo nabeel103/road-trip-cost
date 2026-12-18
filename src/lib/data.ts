@@ -5,12 +5,20 @@ export type VehicleClass = "car" | "wagon";
 export type FuelType = "petrol" | "diesel";
 export const FUELS: FuelType[] = ["petrol", "diesel"];
 
-// Any point the user picks (Google place or a listed city).
-export type Place = { name: string; lat: number; lng: number };
+// Any point the user picks (Google place or a listed city). cc: ISO country code, when the place search gave one.
+export type Place = { name: string; lat: number; lng: number; cc?: string };
 export type City = Place & { id: string; hill?: boolean };
 
-// Rough box around Pakistan; points outside are rejected.
-export const PK_BOUNDS = { minLat: 23.5, maxLat: 37.2, minLng: 60.8, maxLng: 77.9 };
+// Countries the app has its own figures for: fuel prices, toll plazas and motorway fares, hotel and food levels,
+// hire rates. Everywhere else tolls come from Google Routes, and the traveller types fuel, hotel and food prices.
+// ponytail: one country, so the Pakistan figures below stay plain constants; make them per-country profiles
+// (and add a country column to fuel_prices) when a second country gets data.
+export const HOME_COUNTRY = "PK";
+export const hasLocalData = (cc: string) => cc === HOME_COUNTRY;
+
+// Rough box around Pakistan, for the hill rules (they are Pakistan's northern areas).
+const PK_BOUNDS = { minLat: 23.5, maxLat: 37.2, minLng: 60.8, maxLng: 77.9 };
+const inPakistan = (p: Point) => p.lat >= PK_BOUNDS.minLat && p.lat <= PK_BOUNDS.maxLat && p.lng >= PK_BOUNDS.minLng && p.lng <= PK_BOUNDS.maxLng;
 const HILL_RADIUS_KM = 30;
 const NORTHERN_AREAS_LAT = 34.5; // north of this (Swat, Naran, Gilgit-Baltistan…) is mountain driving
 
@@ -22,12 +30,28 @@ export const kmBetween = (a: Point, b: Point) => {
 };
 
 // ponytail: proximity to listed hill towns + a latitude line; use an elevation API if this misjudges places.
-export const isHill = (p: Point) => p.lat >= NORTHERN_AREAS_LAT || CITIES.some((c) => c.hill && kmBetween(c, p) <= HILL_RADIUS_KM);
+export const isHill = (p: Point) =>
+  inPakistan(p) && (p.lat >= NORTHERN_AREAS_LAT || CITIES.some((c) => c.hill && kmBetween(c, p) <= HILL_RADIUS_KM));
 
 export const cityPlace = (id: string): Place | undefined => {
   const c = CITIES.find((x) => x.id === id);
   return c && { name: c.name, lat: c.lat, lng: c.lng };
 };
+
+// Each country's currency (ISO 4217), for showing money. A country not listed shows plain numbers.
+const CURRENCIES: Record<string, string[]> = {
+  EUR: "AD AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK".split(" "),
+  USD: "US EC SV PA TL PR GU VI".split(" "),
+  XOF: "SN CI BJ BF ML NE TG GW".split(" "),
+  XAF: "CM GA CG TD CF GQ".split(" "),
+  CHF: ["CH", "LI"],
+};
+const SINGLE = "AE:AED AF:AFN AL:ALL AM:AMD AO:AOA AR:ARS AU:AUD AZ:AZN BA:BAM BD:BDT BH:BHD BN:BND BO:BOB BR:BRL BS:BSD BT:BTN BW:BWP BY:BYN BZ:BZD CA:CAD CD:CDF CL:CLP CN:CNY CO:COP CR:CRC CU:CUP CZ:CZK DJ:DJF DK:DKK DO:DOP DZ:DZD EG:EGP ET:ETB FJ:FJD GB:GBP GE:GEL GH:GHS GM:GMD GN:GNF GT:GTQ HK:HKD HN:HNL HT:HTG HU:HUF ID:IDR IL:ILS IN:INR IQ:IQD IR:IRR IS:ISK JM:JMD JO:JOD JP:JPY KE:KES KG:KGS KH:KHR KR:KRW KW:KWD KZ:KZT LA:LAK LB:LBP LK:LKR LR:LRD LS:LSL LY:LYD MA:MAD MD:MDL MG:MGA MK:MKD MM:MMK MN:MNT MO:MOP MR:MRU MU:MUR MV:MVR MW:MWK MX:MXN MY:MYR MZ:MZN NA:NAD NG:NGN NI:NIO NO:NOK NP:NPR NZ:NZD OM:OMR PE:PEN PG:PGK PH:PHP PK:PKR PL:PLN PY:PYG QA:QAR RO:RON RS:RSD RU:RUB RW:RWF SA:SAR SD:SDG SE:SEK SG:SGD SL:SLE SO:SOS SY:SYP SZ:SZL TH:THB TJ:TJS TM:TMT TN:TND TR:TRY TT:TTD TW:TWD TZ:TZS UA:UAH UG:UGX UY:UYU UZ:UZS VE:VES VN:VND YE:YER ZA:ZAR ZM:ZMW";
+const CURRENCY_OF: Record<string, string> = Object.fromEntries([
+  ...SINGLE.split(" ").map((p) => p.split(":")),
+  ...Object.entries(CURRENCIES).flatMap(([cur, ccs]) => ccs.map((cc) => [cc, cur])),
+]);
+export const currencyOf = (cc: string): string | null => CURRENCY_OF[cc] ?? null;
 
 export type VehicleId = "small" | "sedan" | "suv" | "van" | "other";
 export type Vehicle = { id: VehicleId; mileage: number; fuel: FuelType; tollClass: VehicleClass };
@@ -105,9 +129,12 @@ export const LIMITS = {
   rooms: { min: 1, max: 20 },
   stops: { max: 3 },
   mileage: { min: 3, max: 40, step: 0.5 }, // km per litre
-  roomRate: { min: 1000, max: 100_000 }, // rupees per room per night; a share link may carry any of this
-  roomRateSlider: { min: 2000, max: 50_000, step: 500 }, // the typical range the slider shows
-  extra: { min: 0, max: 10_000_000, step: 500 }, // rupees
+  // Money limits are wide because they hold any currency (a few dollars to millions of rupiah).
+  roomRate: { min: 1, max: 100_000_000 }, // per room per night; a share link may carry any of this
+  roomRateSlider: { min: 2000, max: 50_000, step: 500 }, // rupees: the typical Pakistan range the slider shows
+  food: { min: 1, max: 10_000_000 }, // per person per day
+  fuelPrice: { min: 0.01, max: 1_000_000 }, // per litre
+  extra: { min: 0, max: 1_000_000_000, step: 1 },
 } as const;
 
 export const STYLES = {
