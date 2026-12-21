@@ -33,6 +33,18 @@ export const kmBetween = (a: Point, b: Point) => {
 export const isHill = (p: Point) =>
   inPakistan(p) && (p.lat >= NORTHERN_AREAS_LAT || CITIES.some((c) => c.hill && kmBetween(c, p) <= HILL_RADIUS_KM));
 
+// The look of the background road scene, from where a place is.
+export type Scenery = "mountain" | "cold" | "desert" | "tropical" | "temperate";
+// [minLat, maxLat, minLng, maxLng]: Sahara, Arabia, Iranian plateau, Thar, US south-west, inner Australia, Atacama.
+const DESERTS = [[16, 31, -17, 33], [15, 32, 34, 60], [27, 35, 52, 62], [24, 29.5, 68.5, 73.5], [31, 37.5, -116.5, -108], [-32, -19, 116, 145], [-27, -18, -71, -68]];
+// ponytail: rough boxes and latitude lines; use land-cover or elevation data if it misjudges places.
+export const sceneryOf = (p: Point): Scenery =>
+  isHill(p) ? "mountain"
+  : Math.abs(p.lat) >= 58 ? "cold"
+  : DESERTS.some(([a, b, c, d]) => p.lat >= a && p.lat <= b && p.lng >= c && p.lng <= d) ? "desert"
+  : Math.abs(p.lat) < 20 ? "tropical"
+  : "temperate";
+
 export const cityPlace = (id: string): Place | undefined => {
   const c = CITIES.find((x) => x.id === id);
   return c && { name: c.name, lat: c.lat, lng: c.lng };

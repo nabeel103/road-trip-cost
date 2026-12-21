@@ -1,21 +1,43 @@
 "use client";
-// Toy-style 3D road: a car drives a winding motorway loop past toll plazas, mountains all around.
+// Toy-style 3D road: a car drives a winding loop past toll gates, through scenery that matches the trip.
 // The road is a closed loop, so the car only ever drives forward and the picture never jumps.
 // target = null drives freely; a number (0–1) is progress through the journey, counted from where the car
 // was when the journey began (so pressing a button never sends it backwards or back to a start line).
 // Always a full-bleed background: the screen's content sits on the right (desktop) or bottom (phone),
 // so the view is shifted to keep the car in the open part of the screen.
 // vehicle = the traveller's choice (small, sedan, SUV, van): the toy car changes to match, with a small pop.
+// scenery = the look of where the trip goes (mountains, desert, tropics…), swapped in place.
+// places = start, stops and destination names: during a journey each gets a roadside sign, spread from the
+// car's starting point to just past where it is on the calculating screen; stops and the destination get a town.
 // Toll barriers lift as the car reaches them; clouds drift. Reduced motion: one still frame.
 import { useEffect, useRef } from "react";
 import { useT } from "@/i18n/I18n.tsx";
+import type { Scenery } from "@/lib/data.ts";
 
 const JOURNEY = 0.3; // laps of the road that a whole journey (first question to result) covers
+const SIGN_FIRST = 0.18, SIGN_LAST = 0.95; // where the start and destination signs stand, as journey progress
 
-export default function RoadScene({ target, wide, vehicle = "sedan" }: { target: number | null; wide: boolean; vehicle?: string }) {
+// sky: top and horizon of the backdrop (the horizon is also the fog). greens: tree colours. far: the distant ring.
+type Look = { sky: [string, string]; ground: number; tree: "pine" | "round" | "palm" | "shrub"; trees: number; greens: number[]; hills: [number, number]; hillH: number; far: "snow" | "mesa" | "hill"; farC: number };
+const LOOKS: Record<Scenery, Look> = {
+  temperate: { sky: ["#cfe4ee", "#e8eee9"], ground: 0xcfe0c6, tree: "round", trees: 420, greens: [0x2e8b62, 0x4f9e5f, 0x6aa84f], hills: [0xa9cfb6, 0x93c2a4], hillH: 1, far: "hill", farC: 0x9fb8a8 },
+  mountain: { sky: ["#cfe4ee", "#e8eee9"], ground: 0xcfe0c6, tree: "pine", trees: 480, greens: [0x1f7a55, 0x2e8b62, 0x3f9b6e], hills: [0xa9cfb6, 0x93c2a4], hillH: 1, far: "snow", farC: 0x8e9c95 },
+  cold: { sky: ["#d9e4ec", "#eef2f5"], ground: 0xe6ecef, tree: "pine", trees: 260, greens: [0x2d5a4a, 0x3b6b58, 0x4a7a66], hills: [0xdfe7ea, 0xcfd9de], hillH: 1, far: "snow", farC: 0x9aa7ae },
+  desert: { sky: ["#e6d9c2", "#f3ead8"], ground: 0xe8d3a6, tree: "shrub", trees: 120, greens: [0x9aa66b, 0x8a9a5b, 0xa8b07a], hills: [0xe2c48e, 0xd9b57c], hillH: 0.55, far: "mesa", farC: 0xc98b5a },
+  tropical: { sky: ["#bfe3f2", "#e6f3ea"], ground: 0xb9dc9a, tree: "palm", trees: 320, greens: [0x2f9e5a, 0x3fae66, 0x56b870], hills: [0x7fc28f, 0x6cb47f], hillH: 1, far: "hill", farC: 0x6fa585 },
+};
+
+export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "temperate", places = [] }: {
+  target: number | null; wide: boolean; vehicle?: string; scenery?: Scenery; places?: string[];
+}) {
   const t = useT();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ target, wide, vehicle, rebase: false, kick: () => {}, setVehicle: (() => {}) as (id: string) => void });
+  // Names joined into one string: a new array with the same names doesn't redraw the signs.
+  const placesKey = places.join("\n");
+  const live = useRef({
+    target, wide, vehicle, scenery, places, rebase: false, kick: () => {},
+    setVehicle: (() => {}) as (id: string) => void, setScenery: (() => {}) as (s: Scenery) => void, setSigns: () => {},
+  });
   useEffect(() => {
     // A journey starts: count its progress from where the car is now.
     if (live.current.target == null && target != null) live.current.rebase = true;
@@ -29,6 +51,17 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
     live.current.setVehicle(vehicle);
     live.current.kick();
   }, [vehicle]);
+  useEffect(() => {
+    if (live.current.scenery === scenery) return;
+    live.current.scenery = scenery;
+    live.current.setScenery(scenery);
+    live.current.kick();
+  }, [scenery]);
+  useEffect(() => {
+    live.current.places = placesKey ? placesKey.split("\n") : [];
+    live.current.setSigns();
+    live.current.kick();
+  }, [placesKey]);
 
   useEffect(() => {
     let dead = false, raf = 0, cleanup = () => {};
@@ -58,7 +91,7 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
       const sideways = (t: number) => { const tg = curve.getTangentAt(frac(t)); return new T.Vector3(tg.z, 0, -tg.x).normalize(); };
       const beside = (t: number, off: number) => curve.getPointAt(frac(t)).add(sideways(t).multiplyScalar(off));
 
-      const ground = new T.Mesh(new T.PlaneGeometry(600, 600), M(0xcfe0c6));
+      const ground = new T.Mesh(new T.PlaneGeometry(600, 600), M(LOOKS[live.current.scenery].ground));
       ground.rotation.x = -Math.PI / 2;
       ground.position.y = -0.03;
       scene.add(ground);
@@ -83,12 +116,13 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
         scene.add(dash);
       }
 
-      const GATES = [0.1, 0.35, 0.6, 0.85], ARM = 2 * W - 0.4;
+      // Plain slate gates with an amber strip: no one country's toll-plaza livery.
+      const GATES = [0.1, 0.35, 0.6, 0.85], ARM = 2 * W - 0.4, GATE = 0x56616b;
       const arms: { t: number; pivot: InstanceType<typeof T.Group>; open: number }[] = [];
       for (const t of GATES) {
         const g = new T.Group();
         const booth = new T.Mesh(new T.BoxGeometry(1.4, 2.2, 1.4), M(0xf7f4ee)); booth.position.set(W + 2.1, 1.1, -1.6); g.add(booth);
-        const boothRoof = new T.Mesh(new T.BoxGeometry(1.7, 0.25, 1.7), M(0x2f6fb5)); boothRoof.position.set(W + 2.1, 2.3, -1.6); g.add(boothRoof);
+        const boothRoof = new T.Mesh(new T.BoxGeometry(1.7, 0.25, 1.7), M(GATE)); boothRoof.position.set(W + 2.1, 2.3, -1.6); g.add(boothRoof);
         // The arm hinges at the roadside post and swings up; red and white like the real thing.
         const pivot = new T.Group(); pivot.position.set(W - 0.1, 1.05, -1.6);
         for (let k = 0; k < 6; k++) {
@@ -98,8 +132,8 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
         const post = new T.Mesh(new T.BoxGeometry(0.3, 1.1, 0.3), M(0xf2a516)); post.position.set(W - 0.1, 0.55, -1.6); g.add(post);
         g.add(pivot);
         arms.push({ t, pivot, open: 0 });
-        for (const s of [-1, 1]) { const pl = new T.Mesh(new T.BoxGeometry(0.6, 3.4, 0.9), M(0x2f6fb5)); pl.position.set(s * (W + 0.7), 1.7, 0); g.add(pl); }
-        const roof = new T.Mesh(new T.BoxGeometry(2 * W + 2.6, 0.7, 1.6), M(0x2f6fb5)); roof.position.y = 3.6; g.add(roof);
+        for (const s of [-1, 1]) { const pl = new T.Mesh(new T.BoxGeometry(0.6, 3.4, 0.9), M(GATE)); pl.position.set(s * (W + 0.7), 1.7, 0); g.add(pl); }
+        const roof = new T.Mesh(new T.BoxGeometry(2 * W + 2.6, 0.7, 1.6), M(GATE)); roof.position.y = 3.6; g.add(roof);
         const strip = new T.Mesh(new T.BoxGeometry(2 * W + 2.62, 0.18, 1.62), M(0xf2a516)); strip.position.y = 3.3; g.add(strip);
         const p = curve.getPointAt(t);
         g.position.copy(p);
@@ -107,29 +141,108 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
         scene.add(g);
       }
 
-      const trunkG = new T.CylinderGeometry(0.18, 0.24, 1, 6), coneG = new T.ConeGeometry(1.3, 3.2, 7), greens = [0x1f7a55, 0x2e8b62, 0x3f9b6e];
-      for (let k = 0; k < 480; k++) {
-        const tree = new T.Group(), trunk = new T.Mesh(trunkG, M(0x8a5a3b)), cone = new T.Mesh(coneG, M(greens[k % 3]));
-        trunk.position.y = 0.5; cone.position.y = 2.4;
-        tree.add(trunk, cone);
-        tree.position.copy(beside(rnd(), (rnd() < 0.5 ? -1 : 1) * (W + 2.5 + rnd() * 22)));
-        tree.scale.setScalar(0.7 + rnd() * 0.8);
-        scene.add(tree);
-      }
-      const hillG = new T.SphereGeometry(1, 16, 10);
-      for (let h = 0; h < 44; h++) {
-        const hill = new T.Mesh(hillG, M(h % 2 ? 0xa9cfb6 : 0x93c2a4));
-        hill.position.copy(beside(rnd(), (rnd() < 0.5 ? -1 : 1) * (46 + rnd() * 30)));
-        hill.position.y = -1;
-        hill.scale.set(14 + rnd() * 10, 5 + rnd() * 6, 14 + rnd() * 10);
-        scene.add(hill);
-      }
-      for (let m = 0; m < 18; m++) {
-        const a = (m / 18) * Math.PI * 2 + rnd() * 0.2, d = 270 + rnd() * 40, h = 34 + rnd() * 22;
-        const x = Math.cos(a) * d, z = Math.sin(a) * d;
-        const mtn = new T.Mesh(new T.ConeGeometry(26, h, 6), M(0x8e9c95)); mtn.position.set(x, h / 2 - 1, z); scene.add(mtn);
-        const cap = new T.Mesh(new T.ConeGeometry(26 * 0.32, h * 0.32, 6), M(0xffffff)); cap.position.set(x, h * 0.84 - 0.7, z); scene.add(cap);
-      }
+      // Shared unit shapes, scaled per object: swapping the scenery or the signs makes no new geometry.
+      const trunkG = new T.CylinderGeometry(0.18, 0.24, 1, 6), coneG = new T.ConeGeometry(1.3, 3.2, 7), ballG = new T.SphereGeometry(1, 10, 8);
+      const hillG = new T.SphereGeometry(1, 16, 10), peakG = new T.ConeGeometry(1, 1, 6), boxG = new T.BoxGeometry(1, 1, 1), roofG = new T.ConeGeometry(1, 1, 4);
+      const shared = [trunkG, coneG, ballG, hillG, peakG, boxG, roofG];
+      const part = (g: (typeof shared)[number], c: number, y: number, sx: number, sy = sx, sz = sx) => {
+        const m = new T.Mesh(g, M(c)); m.position.y = y; m.scale.set(sx, sy, sz); return m;
+      };
+
+      // Trees, hills and the far ring for one look. Same seed each time, so a look always comes out the same.
+      const land = new T.Group();
+      scene.add(land);
+      const buildScenery = (kind: Scenery) => {
+        const k = LOOKS[kind] ?? LOOKS.temperate;
+        land.clear();
+        seed = 7;
+        ground.material = M(k.ground);
+        scene.fog!.color.set(k.sky[1]);
+        for (let n = 0; n < k.trees; n++) {
+          const tree = new T.Group(), leaf = k.greens[n % 3];
+          if (k.tree === "pine") tree.add(part(trunkG, 0x8a5a3b, 0.5, 1), part(coneG, leaf, 2.4, 1));
+          else if (k.tree === "round") tree.add(part(trunkG, 0x8a5a3b, 0.7, 1, 1.4, 1), part(ballG, leaf, 2.3, 1.3, 1.4, 1.3));
+          else if (k.tree === "palm") tree.add(part(trunkG, 0x9a7650, 1.8, 0.8, 3.6, 0.8), part(ballG, leaf, 3.7, 1.8, 0.45, 1.8));
+          else tree.add(part(ballG, leaf, 0.4, 0.9, 0.6, 0.9));
+          tree.position.copy(beside(rnd(), (rnd() < 0.5 ? -1 : 1) * (W + 2.5 + rnd() * 22)));
+          tree.scale.setScalar(0.7 + rnd() * 0.8);
+          land.add(tree);
+        }
+        for (let h = 0; h < 44; h++) {
+          const hill = part(hillG, k.hills[h % 2], -1, 14 + rnd() * 10, (5 + rnd() * 6) * k.hillH, 14 + rnd() * 10);
+          hill.position.add(beside(rnd(), (rnd() < 0.5 ? -1 : 1) * (46 + rnd() * 30)));
+          land.add(hill);
+        }
+        for (let m = 0; m < 18; m++) {
+          const a = (m / 18) * Math.PI * 2 + rnd() * 0.2, d = 270 + rnd() * 40, h = 34 + rnd() * 22;
+          const x = Math.cos(a) * d, z = Math.sin(a) * d;
+          const far = k.far === "mesa" ? part(boxG, k.farC, h * 0.3 - 1, 40, h * 0.6, 30)
+            : k.far === "hill" ? part(hillG, k.farC, -1, 44, h * 0.7, 44)
+            : part(peakG, k.farC, h / 2 - 1, 26, h, 26);
+          far.position.x = x; far.position.z = z;
+          land.add(far);
+          if (k.far === "snow") { const cap = part(peakG, 0xffffff, h * 0.84 - 0.7, 26 * 0.32, h * 0.32); cap.position.x = x; cap.position.z = z; land.add(cap); }
+        }
+      };
+      buildScenery(live.current.scenery);
+      live.current.setScenery = buildScenery;
+
+      // Name boards: white on road-sign green, in the page's font and direction (Urdu reads right to left).
+      const signs = new T.Group(), boardG = new T.PlaneGeometry(4.8, 1.2);
+      scene.add(signs);
+      const nameTexture = (name: string) => {
+        const c = document.createElement("canvas");
+        c.width = 640; c.height = 160;
+        const tex = new T.CanvasTexture(c);
+        tex.colorSpace = T.SRGBColorSpace;
+        const draw = () => {
+          const g = c.getContext("2d");
+          if (!g) return;
+          g.fillStyle = "#1f6f4a"; g.fillRect(0, 0, 640, 160);
+          g.strokeStyle = "#f7f4ee"; g.lineWidth = 8; g.strokeRect(12, 12, 616, 136);
+          g.fillStyle = "#f7f4ee"; g.textAlign = "center"; g.textBaseline = "middle";
+          g.direction = document.dir === "rtl" ? "rtl" : "ltr";
+          const font = getComputedStyle(document.body).fontFamily;
+          for (let size = 76; size >= 32; size -= 4) { g.font = `700 ${size}px ${font}`; if (g.measureText(name).width <= 580) break; }
+          g.fillText(name, 320, 84, 600);
+          tex.needsUpdate = true;
+        };
+        draw();
+        // The page's web font may still be loading: draw again once it's there.
+        document.fonts?.ready.then(() => { draw(); if (mq.matches) R.render(scene, cam); });
+        return tex;
+      };
+      const WALLS = [0xf3e9dc, 0xe6d5c3, 0xdfe7ea], ROOFS = [0xb5523b, 0x7a4a3a, 0x56616b];
+      const clearSigns = () => {
+        signs.traverse((o) => { if (o instanceof T.Mesh && o.material instanceof T.MeshBasicMaterial) { o.material.map?.dispose(); o.material.dispose(); } });
+        signs.clear();
+      };
+      const buildSigns = () => {
+        clearSigns();
+        const names = live.current.places;
+        if (live.current.target == null || names.length < 2) return;
+        names.forEach((name, i) => {
+          const at = base + JOURNEY * (SIGN_FIRST + (SIGN_LAST - SIGN_FIRST) * (i / (names.length - 1)));
+          const sign = new T.Group();
+          // Across the road from the camera, so a sign never fills the foreground as the camera passes it.
+          sign.position.copy(beside(at, -(W + 1.8)));
+          sign.lookAt(sign.position.clone().sub(curve.getTangentAt(frac(at)))); // faces the oncoming car
+          for (const x of [-1.8, 1.8]) { const post = part(boxG, 0x8e9c95, 1.6, 0.16, 3.2, 0.16); post.position.x = x; post.position.z = -0.05; sign.add(post); }
+          const board = new T.Mesh(boardG, new T.MeshBasicMaterial({ map: nameTexture(name) }));
+          board.position.y = 3.4;
+          sign.add(board);
+          signs.add(sign);
+          // A few houses behind the sign where the trip stops.
+          if (i > 0) for (let h = 0; h < 5; h++) {
+            const ht = at + (rnd() - 0.5) * 0.025, w = 2.2 + rnd() * 1.6, tall = 1.8 + rnd() * 2.4, d = 2.2 + rnd() * 1.6;
+            const spot = beside(ht, -(W + 6 + rnd() * 10));
+            const house = part(boxG, WALLS[h % 3], tall / 2, w, tall, d), roof = part(roofG, ROOFS[h % 3], tall + 0.65, w * 0.78, 1.3, d * 0.78);
+            roof.rotation.y = Math.PI / 4;
+            for (const o of [house, roof]) { o.position.x = spot.x; o.position.z = spot.z; signs.add(o); }
+          }
+        });
+      };
+      live.current.setSigns = buildSigns;
 
 
       const puffG = new T.SphereGeometry(1, 10, 8), cloudM = new T.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 });
@@ -199,6 +312,10 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
       const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
       const kick = () => {
         cancelAnimationFrame(raf);
+        // A journey starts: its first point is a short drive ahead, never behind, and the signs go up from there.
+        // It ends (back to the landing screen): the signs come down.
+        if (live.current.rebase) { live.current.rebase = false; base = t - 0.15 * JOURNEY; buildSigns(); }
+        else if (live.current.target == null && signs.children.length) buildSigns();
         if (mq.matches) {
           t = base + (live.current.target ?? 0.3) * JOURNEY;
           pop = 1; car.scale.setScalar(1);
@@ -209,8 +326,6 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
         const loop = (now: number) => {
           const dt = Math.min(0.05, (now - last) / 1000), prev = t, tg = live.current.target;
           last = now;
-          // The journey's first point is a short drive ahead, never behind.
-          if (live.current.rebase) { live.current.rebase = false; base = t - 0.15 * JOURNEY; }
           if (tg == null) t += dt * 0.012;
           else t += (base + tg * JOURNEY - t) * Math.min(1, dt * 1.6);
           for (const w of wheels) w.rotation.x -= Math.abs(t - prev) * L * 2.5; // distance / wheel radius
@@ -244,7 +359,9 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
         cancelAnimationFrame(raf);
         ro.disconnect();
         mq.removeEventListener("change", kick);
+        clearSigns(); // frees the name textures
         scene.traverse((o) => { if (o instanceof T.Mesh) o.geometry.dispose(); });
+        [...shared, boardG].forEach((g) => g.dispose());
         mats.forEach((m) => m.dispose());
         cloudM.dispose();
         R.dispose();
@@ -254,7 +371,7 @@ export default function RoadScene({ target, wide, vehicle = "sedan" }: { target:
   }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden" style={{ background: "linear-gradient(180deg, #cfe4ee 0%, #e8eee9 70%)" }}>
+    <div className="relative h-full w-full overflow-hidden" style={{ background: `linear-gradient(180deg, ${LOOKS[scenery].sky[0]} 0%, ${LOOKS[scenery].sky[1]} 70%)` }}>
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" role="img" aria-label={t.sceneAria} />
     </div>
   );

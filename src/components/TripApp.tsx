@@ -13,7 +13,7 @@ import { routeLabel } from "./format";
 import { useTrip, type Screen } from "./useTrip";
 import type { ErrorKey, TripInput } from "@/lib/input.ts";
 import { CurrencyProvider, useLocale, useT } from "@/i18n/I18n.tsx";
-import { currencyOf } from "@/lib/data.ts";
+import { currencyOf, sceneryOf } from "@/lib/data.ts";
 import { LANGUAGE_NAMES, LOCALES } from "@/i18n/locales.ts";
 
 // How far through the journey the toy car is on each screen (0 = start, 1 = destination). null = drive freely.
@@ -111,7 +111,8 @@ export default function TripApp({ initial, title, children }: { initial?: Partia
           {/* Pinned to the window, not the page: adding a stop or changing screen changes the page's height,
               and resizing the 3D picture would blank it for a frame and zoom it (a flicker). */}
           <div className="fixed inset-0 -z-10">
-            <RoadScene target={sceneTarget(t.screen, t.step)} wide vehicle={t.trip.vehicle} />
+            <RoadScene target={sceneTarget(t.screen, t.step)} wide vehicle={t.trip.vehicle} scenery={sceneryOf(t.trip.to)}
+              places={[t.trip.from, ...t.trip.stops, t.trip.to].map((p) => p.name)} />
           </div>
           {/* Keeps the content readable over the moving road: from the right on wide screens, from the bottom on phones. */}
           <div className="fixed inset-0 -z-10 bg-gradient-to-t from-surface from-45% via-surface/85 to-surface/0 lg:bg-gradient-to-l lg:rtl:bg-gradient-to-r lg:from-surface/95 lg:from-40% lg:via-surface/70 lg:via-50% lg:to-surface/0 lg:to-62%" />

@@ -10,7 +10,7 @@ import { withCurrency } from "../i18n/locales.ts";
 import { incr, getJSON, setJSON } from "./store.ts";
 import { decodePolyline } from "./polyline.ts";
 import { waysToSave } from "./savings.ts";
-import { cityPlace, currencyOf, daysSince, isHill, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
+import { cityPlace, currencyOf, daysSince, isHill, sceneryOf, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
 
 const P = (id: string) => cityPlace(id)!;
 
@@ -162,6 +162,16 @@ test("hills: near a listed hill town or in the far north", () => {
   assert.equal(isHill({ lat: 33.96, lng: 73.45 }), true); // Bhurban, ~7 km from Murree
   assert.equal(isHill({ lat: 35.49, lng: 72.58 }), true); // Kalam, north of 34.5°
   assert.equal(isHill(P("lahore")), false);
+});
+
+test("scene scenery: from where the place is", () => {
+  assert.equal(sceneryOf(P("murree")), "mountain");
+  assert.equal(sceneryOf(P("lahore")), "temperate");
+  assert.equal(sceneryOf({ lat: 24.71, lng: 46.68 }), "desert"); // Riyadh
+  assert.equal(sceneryOf({ lat: 25.2, lng: 55.27 }), "desert"); // Dubai
+  assert.equal(sceneryOf({ lat: 13.75, lng: 100.5 }), "tropical"); // Bangkok
+  assert.equal(sceneryOf({ lat: 59.91, lng: 10.75 }), "cold"); // Oslo
+  assert.equal(sceneryOf({ lat: 51.5, lng: -0.13 }), "temperate"); // London
 });
 
 test("hotel slider: a chosen room rate replaces the style rate and is marked as the user's", () => {

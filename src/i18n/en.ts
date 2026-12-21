@@ -309,7 +309,7 @@ export const en = {
     previewNote: "Preview map. Live Google map after the key is added.",
     toll: "Toll",
   },
-  sceneAria: "A toy car driving along a motorway through green hills and past toll plazas, with mountains all around",
+  sceneAria: "A toy car driving the route past toll gates and road signs for the trip's places",
 };
 
 export type Dict = typeof en;
