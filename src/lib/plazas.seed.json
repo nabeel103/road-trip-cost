@@ -9,7 +9,7 @@
  },
  {
   "id": "osm-60897572",
-  "name": "N-5 toll plaza",
+  "name": "Near Gopi Rai, Kamoke",
   "road": "N-5",
   "lat": 32.01220175,
   "lng": 74.21535975,
@@ -25,7 +25,7 @@
  },
  {
   "id": "osm-251219362",
-  "name": "N-5 toll plaza",
+  "name": "Near Goth Machhi, Sobho Dero",
   "road": "N-5",
   "lat": 27.2631573,
   "lng": 68.49094640000001,
@@ -65,7 +65,7 @@
  },
  {
   "id": "osm-346224990",
-  "name": "N-10 toll plaza",
+  "name": "Near Pasni, Gwadar",
   "road": "N-10",
   "lat": 25.3336437,
   "lng": 62.6925796,
@@ -81,7 +81,7 @@
  },
  {
   "id": "osm-860379520",
-  "name": "N-65 toll plaza",
+  "name": "Near Ali Sher, Rohri",
   "road": "N-65",
   "lat": 27.660461650000002,
   "lng": 68.84725125,
@@ -97,7 +97,7 @@
  },
  {
   "id": "osm-1866256526",
-  "name": "N-25 toll plaza",
+  "name": "Near Karachi",
   "road": "N-25",
   "lat": 24.98071405,
   "lng": 66.90884664999999,
@@ -113,7 +113,7 @@
  },
  {
   "id": "osm-1937366400",
-  "name": "N-55 toll plaza",
+  "name": "Near Ghulam Banda, Kohat",
   "road": "N-55",
   "lat": 33.5524356,
   "lng": 71.5243447,
@@ -121,7 +121,7 @@
  },
  {
   "id": "osm-1937366520",
-  "name": "N-55 toll plaza",
+  "name": "Near Kohat",
   "road": "N-55",
   "lat": 33.6071898,
   "lng": 71.5415412,
@@ -161,7 +161,7 @@
  },
  {
   "id": "osm-2416132207",
-  "name": "N-5 toll plaza",
+  "name": "Near Ferozewala",
   "road": "N-5",
   "lat": 31.69163375,
   "lng": 74.27493670000001,
@@ -193,7 +193,7 @@
  },
  {
   "id": "osm-2434592679",
-  "name": "N-5 toll plaza",
+  "name": "Near Sehjowal, Pattoki",
   "road": "N-5",
   "lat": 30.971921000000002,
   "lng": 73.7729708,
@@ -217,7 +217,7 @@
  },
  {
   "id": "osm-5253467032",
-  "name": "N-5 toll plaza",
+  "name": "Near Goth Pir Jhando, Saeedabad",
   "road": "N-5",
   "lat": 25.9607882,
   "lng": 68.38226565,
@@ -233,7 +233,7 @@
  },
  {
   "id": "osm-7935327264",
-  "name": "N-55 toll plaza",
+  "name": "Near Kotri",
   "road": "N-55",
   "lat": 25.57920215,
   "lng": 68.3130949,
@@ -249,7 +249,7 @@
  },
  {
   "id": "osm-9426535874",
-  "name": "N-55 toll plaza",
+  "name": "Near Yarik, Dera Ismail Khan",
   "road": "N-55",
   "lat": 32.12579865,
   "lng": 70.78389775,
@@ -265,7 +265,7 @@
  },
  {
   "id": "osm-10751907765",
-  "name": "N-135 toll plaza",
+  "name": "Near Naurang Wala, Bhakkar",
   "road": "N-135",
   "lat": 31.6751046,
   "lng": 71.3388698,
@@ -281,7 +281,7 @@
  },
  {
   "id": "osm-10767449908",
-  "name": "N-305 toll plaza",
+  "name": "Near Amri, Manjhand",
   "road": "N-305",
   "lat": 26.1607493,
   "lng": 68.02849405,
@@ -329,7 +329,7 @@
  },
  {
   "id": "osm-11850241803",
-  "name": "N-25 toll plaza",
+  "name": "Near Qalat",
   "road": "N-25",
   "lat": 29.1735225,
   "lng": 66.6146547,
@@ -337,7 +337,7 @@
  },
  {
   "id": "osm-12314325725",
-  "name": "N-5 toll plaza",
+  "name": "Near Jhuggian, Raiwind",
   "road": "N-5",
   "lat": 31.364911,
   "lng": 74.1544676,

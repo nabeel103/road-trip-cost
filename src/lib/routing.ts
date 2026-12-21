@@ -3,21 +3,22 @@ import { roadRefs, type LatLng, type RouteToll } from "./tolls.ts";
 import { decodePolyline } from "./polyline.ts";
 import { MOTORWAY_VIAS, MOTORWAY_DETOUR, kmBetween } from "./data.ts";
 import { getJSON, setJSON } from "./store.ts";
+import { hillShare } from "./elevation.ts";
 import type { RouteData as Route } from "./trip.ts";
 
 const CACHE_TTL_SEC = 7 * 24 * 3600; // roads rarely change; a week keeps routing bills down
-const MAX_OPTIONS = 2;
+const MAX_OPTIONS = 3; // Google gives at most 3 (and none with stops); the motorway option may take the last place
 
 export class RoutingError extends Error {}
 
-// Points in order, [lat, lng]. Returns up to 2 route options (alternatives exist only for a plain A-to-B trip).
+// Points in order, [lat, lng]. Returns up to MAX_OPTIONS route options (alternatives exist only for a plain A-to-B trip).
 // Provider: Google Routes when GOOGLE_MAPS_API_KEY is set, else OpenRouteService (ORS_API_KEY),
 // else the public OSRM demo server: development only, refused in production unless ALLOW_DEMO_ROUTING is set.
 // Cached in the shared store (src/lib/store.ts) by the exact points.
 // tolls: also ask for the provider's toll estimate (Google only; it bills that at a higher tier, so only where we
 // hold no toll data). The motorway option is for the home country's motorways, so it is skipped then.
 export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[]> {
-  const key = `route:${tolls ? "tolls:" : ""}${points.map((p) => p.join(",")).join(";")}`;
+  const key = `routes3:${tolls ? "tolls:" : ""}${points.map((p) => p.join(",")).join(";")}`;
   const hit = await getJSON<Route[]>(key);
   if (hit) return hit;
   const { GOOGLE_MAPS_API_KEY: google, ORS_API_KEY: ors, NODE_ENV, ALLOW_DEMO_ROUTING } = process.env;
@@ -32,6 +33,8 @@ export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[
   } catch (e) {
     throw new RoutingError(e instanceof Error ? e.message : String(e));
   }
+  // How much of each road climbs, for the hill fuel extra (never fails: 0 without elevation data).
+  routes = await Promise.all(routes.map(async (r) => ({ ...r, hillShare: await hillShare(r.line, r.km) })));
   await setJSON(key, routes, CACHE_TTL_SEC);
   return routes;
 }
@@ -70,7 +73,7 @@ async function viaOsrm(points: LatLng[]): Promise<Route[]> {
   const data = await res.json();
   if (data.code !== "Ok" || !data.routes?.length) throw new Error(`OSRM: ${data.code}`);
   type Step = { ref?: string; name?: string; distance: number; geometry: { coordinates: unknown[] } };
-  return data.routes.slice(0, 2).map((r: { distance: number; duration: number; geometry: { coordinates: [number, number][] }; legs: { steps: Step[] }[] }) => {
+  return data.routes.slice(0, MAX_OPTIONS).map((r: { distance: number; duration: number; geometry: { coordinates: [number, number][] }; legs: { steps: Step[] }[] }) => {
     // Step geometries join end to start, so the overview line repeats no point: each step adds (points - 1).
     let at = 0;
     const steps = r.legs.flatMap((l) => l.steps.map((s) => {
@@ -84,7 +87,7 @@ async function viaOsrm(points: LatLng[]): Promise<Route[]> {
 
 async function viaOrs(points: LatLng[], key: string): Promise<Route[]> {
   const body: Record<string, unknown> = { coordinates: points.map(([lat, lng]) => [lng, lat]) };
-  if (points.length === 2) body.alternative_routes = { target_count: 2, share_factor: 0.6, weight_factor: 1.6 };
+  if (points.length === 2) body.alternative_routes = { target_count: MAX_OPTIONS, share_factor: 0.6, weight_factor: 1.6 };
   const res = await fetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
     method: "POST",
     headers: { Authorization: key, "Content-Type": "application/json" },
@@ -94,7 +97,7 @@ async function viaOrs(points: LatLng[], key: string): Promise<Route[]> {
   if (!res.ok) throw new Error(`ORS ${res.status}`);
   const features = (await res.json()).features ?? [];
   if (!features.length) throw new Error("ORS: no route");
-  return features.slice(0, 2).map((f: { geometry: { coordinates: [number, number][] }; properties: { summary: { distance: number; duration: number }; segments: { steps: { name?: string; distance: number; way_points: [number, number] }[] }[] } }) => ({
+  return features.slice(0, MAX_OPTIONS).map((f: { geometry: { coordinates: [number, number][] }; properties: { summary: { distance: number; duration: number }; segments: { steps: { name?: string; distance: number; way_points: [number, number] }[] }[] } }) => ({
     km: f.properties.summary.distance / 1000,
     minutes: f.properties.summary.duration / 60,
     line: f.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
@@ -149,7 +152,7 @@ async function viaGoogle(points: LatLng[], key: string, tolls: boolean): Promise
   if (!res.ok) throw new Error(`Google Routes ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const routes: GoogleRoute[] = (await res.json()).routes ?? [];
   if (!routes.length) throw new Error("Google Routes: no route");
-  return routes.slice(0, 2).map((r) => ({
+  return routes.slice(0, MAX_OPTIONS).map((r) => ({
     km: r.distanceMeters / 1000,
     minutes: parseInt(r.duration, 10) / 60,
     line: decodePolyline(r.polyline.encodedPolyline),

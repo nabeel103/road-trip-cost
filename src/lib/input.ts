@@ -1,6 +1,6 @@
 // Validates untrusted trip input (request body or share-link query) at the trust boundary.
 // Errors are keys, not text: the browser shows them in the visitor's language (src/i18n).
-import { VEHICLES, FUELS, STYLES, LIMITS, HOME_COUNTRY, cityPlace, hasLocalData, kmBetween, type FuelType, type Place, type StyleId } from "./data.ts";
+import { VEHICLES, FUELS, STYLES, LIMITS, HOME_COUNTRY, NO_PLACE, hasLocalData, kmBetween, type FuelType, type Place, type StyleId } from "./data.ts";
 
 export type TripInput = {
   country: string; // ISO code of the start: its currency, and whether the app has its own prices (hasLocalData)
@@ -23,9 +23,9 @@ export type TripInput = {
   month: number | null; // 1–12, when they travel: hill hotel season and pass closures; null = not said
 };
 
-// The answers a first visit starts with; every question shows them already filled in.
+// The answers a first visit starts with: From and To empty (the traveller picks them), every question filled in.
 export const DEFAULT_TRIP: TripInput = {
-  country: HOME_COUNTRY, food: null, fuelPrice: null, from: cityPlace("lahore")!, to: cityPlace("murree")!, stops: [], trip: "return", vehicle: "sedan", fuel: "petrol",
+  country: HOME_COUNTRY, food: null, fuelPrice: null, from: NO_PLACE, to: NO_PLACE, stops: [], trip: "return", vehicle: "sedan", fuel: "petrol",
   mileage: 12, travellers: 4, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0, hire: false, month: null,
 };
 
@@ -52,11 +52,11 @@ const money = (v: unknown, min: number, max: number) => {
   return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 100) / 100 : null;
 };
 
-// A place is { name, lat, lng }, a share-link string "lat,lng,name", or a listed city id (older links).
+// A place is { name, lat, lng } or a share-link string "lat,lng,name".
 export function parsePlace(v: unknown): Place | null {
   if (typeof v === "string") {
     const m = v.match(/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(.+)$/);
-    return m ? parsePlace({ lat: m[1], lng: m[2], name: m[3] }) : (cityPlace(v) ?? null);
+    return m ? parsePlace({ lat: m[1], lng: m[2], name: m[3] }) : null;
   }
   if (!v || typeof v !== "object") return null;
   const { name, lat, lng } = v as Record<string, unknown>;
@@ -163,7 +163,7 @@ export function toQuery(i: TripInput): string {
 
 export function fromQuery(q: URLSearchParams): Record<string, unknown> {
   const raw: Record<string, unknown> = Object.fromEntries(q);
-  // Older links used stops=lahore,islamabad; newer ones repeat stop=lat,lng,name.
-  raw.stops = q.has("stop") ? q.getAll("stop") : (q.get("stops")?.split(",").filter(Boolean) ?? []);
+  // Each stop is its own stop=lat,lng,name.
+  raw.stops = q.getAll("stop");
   return raw;
 }

@@ -1,41 +1,34 @@
 "use client";
-// Route map. With NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY (a browser key restricted to this site's domain and to the
-// Maps Embed API only) it shows the live Google map. Without it, a drawn preview of the same trip, same size,
-// so the result layout can be designed before the key exists.
+// Route map. With NEXT_PUBLIC_GOOGLE_MAPS_KEY (see maps.ts) the live Google map draws every road that was priced,
+// and clicking one picks it. Without it, a drawn preview of the trip, same size.
 import { useEffect, useRef, useState } from "react";
 import type { Place } from "@/lib/data.ts";
-import { useLocale, useT } from "@/i18n/I18n.tsx";
+import type { LatLng } from "@/lib/tolls.ts";
+import { useT } from "@/i18n/I18n.tsx";
+import { LiveMap } from "./LiveMap";
+import { MAPS_KEY, useMapsBroken } from "./maps";
 
-const KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY;
-
-const ll = (p: Place) => `${p.lat},${p.lng}`;
-
-type Props = { places: Place[]; label: string; road: string; distance: string; time: string; tolls: number };
+type Props = { places: Place[]; routes: LatLng[][]; pick: number; onPick: (i: number) => void; label: string; road: string; distance: string; time: string };
 
 export function RouteMap(props: Props) {
   const t = useT();
+  const broken = useMapsBroken(), live = !!MAPS_KEY && !broken;
   return (
-    <figure className="relative m-0 h-full w-full overflow-hidden rounded-3xl border border-line bg-raised">
-      {KEY ? <GoogleMap {...props} /> : <PreviewMap {...props} />}
-      <figcaption className="absolute start-3 top-3 flex flex-col gap-0.5 rounded-2xl bg-raised/95 px-4 py-2.5 shadow-[var(--shadow-card)]">
+    <figure className="m-0 flex h-full w-full flex-col overflow-hidden rounded-3xl border border-line bg-raised">
+      <div className="min-h-0 flex-1">{live ? <LiveMap places={props.places} routes={props.routes} pick={props.pick} onPick={props.onPick} label={props.label} /> : <PreviewMap {...props} />}</div>
+      <figcaption className="flex flex-wrap items-baseline gap-x-3 border-t border-line px-4 py-2.5">
         <span className="font-semibold">{props.road}</span>
         <span className="text-sm text-muted tabular">{t.map.summary(props.distance, props.time)}</span>
+        {!live && <span className="text-xs text-muted">{t.map.previewNote}</span>}
       </figcaption>
     </figure>
   );
 }
 
-function GoogleMap({ places, label }: Props) {
-  const t = useT(), language = useLocale();
-  const q = new URLSearchParams({ key: KEY!, origin: ll(places[0]), destination: ll(places.at(-1)!), mode: "driving", language });
-  if (places.length > 2) q.set("waypoints", places.slice(1, -1).map(ll).join("|"));
-  return <iframe title={t.map.aria(label)} src={`https://www.google.com/maps/embed/v1/directions?${q}`} className="h-full w-full border-0" loading="lazy" allowFullScreen />;
-}
 
 // ---- Preview (no key) ----
 // Drawn at the card's real pixel size, so text stays readable on phones and the route clears the overlays.
-const INSET = { top: 96, right: 40, bottom: 48, left: 40 }; // room for the route box (top) and preview note (bottom)
-const MAX_MARKS = 6;
+const INSET = { top: 28, right: 40, bottom: 28, left: 40 }; // room for the pins
 type XY = [number, number];
 
 // Fit the trip's places into the free area, keeping real proportions (a degree of longitude shrinks with latitude).
@@ -51,9 +44,6 @@ function project(places: Place[], w: number, h: number): XY[] {
 
 // Each leg bends a little, like a road rather than a ruler line.
 const bend = ([ax, ay]: XY, [bx, by]: XY): XY => [(ax + bx) / 2 + (by - ay) * 0.15, (ay + by) / 2 - (bx - ax) * 0.15];
-const onCurve = (a: XY, c: XY, b: XY, t: number): XY =>
-  [0, 1].map((i) => (1 - t) ** 2 * a[i] + 2 * (1 - t) * t * c[i] + t ** 2 * b[i]) as XY;
-
 function useSize() {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -66,31 +56,22 @@ function useSize() {
   return [ref, size] as const;
 }
 
-function PreviewMap({ places, label, tolls }: Props) {
-  const t = useT();
+function PreviewMap({ places, label }: Props) {
   const [ref, size] = useSize();
   return (
     <div ref={ref} className="h-full w-full bg-sunken">
-      {size && <PreviewDrawing places={places} label={label} tolls={tolls} w={size.w} h={size.h} />}
-      <p className="absolute bottom-3 end-3 m-0 rounded-full bg-raised/95 px-3 py-1 text-xs text-muted shadow-[var(--shadow-card)]">{t.map.previewNote}</p>
+      {size && <PreviewDrawing places={places} label={label} w={size.w} h={size.h} />}
     </div>
   );
 }
 
-function PreviewDrawing({ places, label, tolls, w, h }: Pick<Props, "places" | "label" | "tolls"> & { w: number; h: number }) {
+function PreviewDrawing({ places, label, w, h }: Pick<Props, "places" | "label"> & { w: number; h: number }) {
   const t = useT();
   const pts = project(places, w, h);
   const legs = pts.slice(1).map((b, i) => ({ a: pts[i], c: bend(pts[i], b), b }));
   const d = `M${pts[0].join(",")}` + legs.map(({ c, b }) => ` Q${c.join(",")} ${b.join(",")}`).join("");
-  // ponytail: preview toll markers are evenly spaced, not real plaza positions (the Google embed shows none).
-  // Send plaza coordinates with the plan and switch to the Maps JavaScript API if real markers are wanted.
-  const n = Math.min(tolls, MAX_MARKS);
-  const marks = Array.from({ length: n }, (_, k) => {
-    const t = ((k + 1) / (n + 1)) * legs.length, i = Math.min(Math.floor(t), legs.length - 1);
-    return onCurve(legs[i].a, legs[i].c, legs[i].b, t - i);
-  });
   return (
-    <svg width={w} height={h} className="block" role="img" aria-label={t.map.previewAria(label)}>
+    <svg width={w} height={h} className="block" direction="ltr" role="img" aria-label={t.map.previewAria(label)}>
       {/* Scenery: hills, a river and a few side roads, stretched to the card so the preview stays calm. */}
       <svg viewBox="0 0 600 400" preserveAspectRatio="none" width={w} height={h} aria-hidden="true">
         <path d="M0 70 C120 30 220 110 330 60 S520 20 600 70 V0 H0Z" fill="var(--brand-soft)" opacity="0.7" />
@@ -101,12 +82,6 @@ function PreviewDrawing({ places, label, tolls, w, h }: Pick<Props, "places" | "
       </svg>
       <path d={d} fill="none" stroke="var(--surface-raised)" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
       <path d={d} fill="none" stroke="var(--brand)" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-      {marks.map(([x, y], i) => (
-        <g key={i} transform={`translate(${x} ${y})`}>
-          <rect x="-13" y="-9" width="26" height="18" rx="9" fill="var(--cat-toll)" stroke="var(--surface-raised)" strokeWidth="2" />
-          <text y="4" textAnchor="middle" fontSize="10" fontWeight="700" fill="#fff">{t.map.toll}</text>
-        </g>
-      ))}
       {pts.map(([x, y], i) => {
         const last = i === pts.length - 1, end = i === 0 || last;
         const right = x < w - 140; // keep labels inside the card

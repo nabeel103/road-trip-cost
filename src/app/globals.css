@@ -73,6 +73,9 @@ body {
   outline-offset: 2px;
 }
 
+/* Headings take focus only when a new screen opens (TripApp); they are not controls, so no ring. */
+:is(h1, h2):focus-visible { outline: none; }
+
 .tabular { font-variant-numeric: tabular-nums; }
 
 /* Nastaliq slopes down and stacks tall, so Urdu pages need much taller lines than Latin text.
@@ -85,8 +88,7 @@ body {
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .enter { animation: rise 0.35s ease-out; }
-.intro-word { animation: rise 0.45s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .enter, .intro-word { animation: none; }
+  .enter { animation: none; }
   * { transition: none !important; }
 }

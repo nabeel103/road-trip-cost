@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { VEHICLES, FUELS, LIMITS, STYLES, QUICK_TRAVELLERS, QUICK_NIGHTS, HIRE_PER_DAY, MONTHS, currencyOf, hasLocalData, suggestedRooms, type FuelPrice, type StyleId } from "@/lib/data.ts";
 import type { TripInput } from "@/lib/input.ts";
 import { useT } from "@/i18n/I18n.tsx";
-import { Button, Chip, NumberField, Slider, Stepper, radioKeys } from "./ui";
+import { Button, Chip, Icon, NumberField, Slider, Stepper, radioKeys } from "./ui";
 import { dateLabel, mileageHint } from "./format";
 import { QUESTIONS } from "./useTrip";
 
@@ -103,6 +103,8 @@ export function OwnPrices({ trip, update }: { trip: TripInput; update: Update })
 const answered = (step: number, trip: TripInput) =>
   hasLocalData(trip.country) || (step === 1 ? trip.fuelPrice != null : step === 2 ? trip.food != null && (trip.nights === 0 || trip.roomRate != null) : true);
 
+export const allAnswered = (trip: TripInput) => Array.from({ length: QUESTIONS }, (_, i) => answered(i, trip)).every(Boolean);
+
 function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
   const t = useT(), q = t.questions.drive;
   const vehicle = VEHICLES.find((v) => v.id === trip.vehicle) ?? VEHICLES[0];
@@ -111,53 +113,20 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
   const prices = local ? fetched : []; // our fuel prices are the home country's
   const priceOf = (f: string) => prices.find((p) => p.fuel === f);
   const chosen = local ? priceOf(trip.fuel) : trip.fuelPrice != null ? { price: trip.fuelPrice, source: null, effectiveFrom: "" } : undefined;
+  // Fuel, average and hire have usual values, so they stay folded; open when the traveller has to, or did, set them.
+  const [more, setMore] = useState(trip.vehicle === "other" || trip.hire);
   const [per100Before, per100After] = q.per100(t.kmPerL(trip.mileage));
   return (
     <section className="flex flex-col gap-4">
       <Heading title={q.title} hint={q.hint} />
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.vehicle} onKeyDown={radioKeys}>
         {VEHICLES.map((v) => (
-          <OptionCard key={v.id} selected={trip.vehicle === v.id} onClick={() => update({ vehicle: v.id, mileage: v.mileage, fuel: v.fuel })} className="p-3 flex flex-col gap-0.5">
+          <OptionCard key={v.id} selected={trip.vehicle === v.id} onClick={() => { update({ vehicle: v.id, mileage: v.mileage, fuel: v.fuel }); if (v.id === "other") setMore(true); }} className="p-3 flex flex-col gap-0.5">
             <span className="font-semibold">{t.vehicles[v.id].name}</span>
             <span className="text-sm text-muted">{t.vehicles[v.id].examples}</span>
             {v.id !== "other" && <span className="text-sm tabular">{q.spec(t.kmPerL(v.mileage), t.fuels[v.fuel], v.tollClass === "wagon")}</span>}
           </OptionCard>
         ))}
-      </div>
-      {/* Hire rates are known only where we hold local figures. */}
-      {local && (
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.whose} onKeyDown={radioKeys}>
-          <OptionCard selected={!trip.hire} onClick={() => update({ hire: false })} className="p-3 flex flex-col gap-0.5">
-            <span className="font-semibold">{q.own}</span>
-            <span className="text-sm text-muted">{q.ownSub}</span>
-          </OptionCard>
-          <OptionCard selected={trip.hire} onClick={() => update({ hire: true })} className="p-3 flex flex-col gap-0.5">
-            <span className="font-semibold">{q.hire}</span>
-            <span className="text-sm text-muted tabular">{q.hireSub(t.rs(HIRE_PER_DAY[vehicle.id]))}</span>
-          </OptionCard>
-        </div>
-      )}
-      {/* Vehicle picks set these to its usual values; the traveller can then match their own. */}
-      <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <span className="font-semibold">{q.fuel}</span>
-          <div className="flex gap-2" role="group" aria-label={q.fuel}>
-            {FUELS.map((f) => (
-              <Chip key={f} selected={trip.fuel === f} onClick={() => update({ fuel: f })}>
-                {t.fuels[f]}{priceOf(f) && <span className="font-normal tabular">{t.listSep}{t.perLitre(t.rs(priceOf(f)!.price))}</span>}
-              </Chip>
-            ))}
-          </div>
-        </div>
-        <Slider label={q.average} sub={mileageHint(t, vehicle)} value={trip.mileage} min={LIMITS.mileage.min} max={LIMITS.mileage.max} step={LIMITS.mileage.step}
-          format={t.kmPerL} onChange={(n) => update({ mileage: n })} />
-        {!local && <FuelPriceField trip={trip} update={update} />}
-        {chosen && (
-          <p className="text-sm text-muted m-0">
-            {per100Before}<span className="font-semibold text-ink tabular">{t.rs((100 / trip.mileage) * chosen.price)}</span>{per100After}
-            {chosen.source && <>{" "}{q.priceFrom(chosen.source, dateLabel(t, chosen.effectiveFrom))}</>}
-          </p>
-        )}
       </div>
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.journey} onKeyDown={radioKeys}>
         <OptionCard selected={trip.trip === "return"} onClick={() => update({ trip: "return" })} className="p-3 flex flex-col gap-0.5">
@@ -169,6 +138,53 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
           <span className="text-sm text-muted">{q.onewaySub}</span>
         </OptionCard>
       </div>
+      {/* Needed where we hold no fuel price, so never folded away. */}
+      {!local && <div className="rounded-2xl bg-raised border border-line p-4"><FuelPriceField trip={trip} update={update} /></div>}
+      <details className="group rounded-2xl bg-raised border border-line" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+          <span>
+            <span className="block font-semibold">{local ? q.adjust : q.adjustFuel}</span>
+            <span className="block text-sm text-muted">{[t.fuels[trip.fuel], t.kmPerL(trip.mileage), local && (trip.hire ? q.hire : q.own)].filter(Boolean).join(t.listSep)}</span>
+          </span>
+          <span className="transition group-open:rotate-180"><Icon name="down" /></span>
+        </summary>
+        <div className="flex flex-col gap-4 border-t border-line p-4">
+          {/* Hire rates are known only where we hold local figures. */}
+          {local && (
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.whose} onKeyDown={radioKeys}>
+              <OptionCard selected={!trip.hire} onClick={() => update({ hire: false })} className="p-3 flex flex-col gap-0.5">
+                <span className="font-semibold">{q.own}</span>
+                <span className="text-sm text-muted">{q.ownSub}</span>
+              </OptionCard>
+              <OptionCard selected={trip.hire} onClick={() => update({ hire: true })} className="p-3 flex flex-col gap-0.5">
+                <span className="font-semibold">{q.hire}</span>
+                <span className="text-sm text-muted tabular">{q.hireSub(t.rs(HIRE_PER_DAY[vehicle.id]))}</span>
+              </OptionCard>
+            </div>
+          )}
+          {/* Vehicle picks set these to its usual values; the traveller can then match their own. */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <span className="font-semibold">{q.fuel}</span>
+              <div className="flex gap-2" role="group" aria-label={q.fuel}>
+                {FUELS.map((f) => (
+                  <Chip key={f} selected={trip.fuel === f} onClick={() => update({ fuel: f })}>
+                    {t.fuels[f]}{priceOf(f) && <span className="font-normal tabular">{t.listSep}{t.perLitre(t.rs(priceOf(f)!.price))}</span>}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+            <Slider label={q.average} sub={mileageHint(t, vehicle)} value={trip.mileage} min={LIMITS.mileage.min} max={LIMITS.mileage.max} step={LIMITS.mileage.step}
+              format={t.kmPerL} onChange={(n) => update({ mileage: n })} />
+            {chosen && (
+              <p className="text-sm text-muted m-0">
+                {per100Before}<span className="font-semibold text-ink tabular">{t.rs((100 / trip.mileage) * chosen.price)}</span>{per100After}
+                {chosen.source && <>{" "}{q.priceFrom(chosen.source, dateLabel(t, chosen.effectiveFrom))}</>}
+              </p>
+            )}
+          </div>
+        </div>
+      </details>
     </section>
   );
 }
@@ -236,8 +252,8 @@ export function MonthPicker({ trip, update, flat }: { trip: TripInput; update: U
 
 const STEPS = [WhoIsGoing, TheDrive, TheStay];
 
-export function Questions({ step, trip, update, next, back, skip }: {
-  step: number; trip: TripInput; update: Update; next: () => void; back: () => void; skip: () => void;
+export function Questions({ step, trip, update, next, back, skip, editing }: {
+  step: number; trip: TripInput; update: Update; next: () => void; back: () => void; skip: () => void; editing: boolean;
 }) {
   const t = useT(), q = t.questions;
   const Step = STEPS[step];
@@ -250,9 +266,19 @@ export function Questions({ step, trip, update, next, back, skip }: {
         <div className="flex flex-wrap justify-between items-center gap-3">
           <Button variant="quiet" icon="back" onClick={back}>{q.back}</Button>
           <div className="flex flex-wrap gap-2">
-            {/* Typical answers include our prices, so they exist only where we hold them. */}
-            {!last && hasLocalData(trip.country) && <Button variant="secondary" onClick={skip}>{q.skip}</Button>}
-            <Button onClick={next} disabled={!answered(step, trip)}>{last ? q.show : q.next}</Button>
+            {editing ? (
+              // Changing one answer of a result: straight back to it, the other questions only if wanted.
+              <>
+                {!last && <Button variant="secondary" onClick={next} disabled={!answered(step, trip)}>{q.next}</Button>}
+                <Button onClick={skip} disabled={!allAnswered(trip)}>{q.update}</Button>
+              </>
+            ) : (
+              <>
+                {/* Typical answers include our prices, so they exist only where we hold them. */}
+                {!last && hasLocalData(trip.country) && <Button variant="secondary" onClick={skip}>{q.skip}</Button>}
+                <Button onClick={next} disabled={!answered(step, trip)}>{last ? q.show : q.next}</Button>
+              </>
+            )}
           </div>
         </div>
       </div>

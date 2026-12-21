@@ -1,13 +1,14 @@
 // Share preview image (WhatsApp, Facebook, X): the trip's route, total and each person's share, from the same query
 // string as the share link. Without a valid trip, or if pricing fails, a plain card with the app name.
-// ponytail: English text only. The image renderer cannot shape Nastaliq, so Urdu place names are swapped for the
-// nearest listed city's English name, or left out. Bundle an Urdu-capable renderer if Urdu previews matter.
+// ponytail: English text only. The image renderer cannot shape Nastaliq, so a route with an Urdu place name is
+// left out of the card. Bundle an Urdu-capable renderer if Urdu previews matter.
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
-import { CITIES, currencyOf, kmBetween, type Place } from "@/lib/data.ts";
+import { currencyOf, type Place } from "@/lib/data.ts";
+import { placeHills } from "@/lib/elevation.ts";
 import { withCurrency } from "@/i18n/locales.ts";
 import { fromQuery, parseTripInput } from "@/lib/input.ts";
-import { planTrip, tripStops, needsRouteTolls } from "@/lib/trip.ts";
+import { pickedRoad, planTrip, tripStops, needsRouteTolls } from "@/lib/trip.ts";
 import { getRoutes } from "@/lib/routing.ts";
 import { getRefData } from "@/lib/refdata.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
@@ -17,23 +18,22 @@ import type { LatLng } from "@/lib/tolls.ts";
 const limited = rateLimiter("og", 30);
 const t = DICTS.en;
 const SIZE = { width: 1200, height: 630 };
-const NEAR_CITY_KM = 5;
-
-const latinName = (p: Place) =>
-  /^[\x20-\x7E]+$/.test(p.name) ? p.name : CITIES.find((c) => kmBetween(c, p) <= NEAR_CITY_KM)?.name ?? null;
+const latinName = (p: Place) => (/^[\x20-\x7E]+$/.test(p.name) ? p.name : null);
 
 async function summary(query: URLSearchParams) {
   const parsed = parseTripInput(fromQuery(query));
   if (!parsed.ok) return null;
-  const points: LatLng[] = tripStops(parsed.input).map((c) => [c.lat, c.lng]);
-  const [routes, ref] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData()]);
-  const { input, options } = planTrip(parsed.input, routes, ref);
-  const cheapest = options.reduce((a, b) => (b.result.total < a.result.total ? b : a)).result;
+  const places = tripStops(parsed.input);
+  const points: LatLng[] = places.map((c) => [c.lat, c.lng]);
+  const [routes, ref, hills] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData(), placeHills(places)]);
+  const { input, options } = planTrip(parsed.input, routes, ref, hills);
+  // The same road the link opens on, so the picture, the message and the page show one total.
+  const { total, perPerson } = options[pickedRoad(options, query.get("road"))].result;
   const names = tripStops(input).map(latinName);
   return {
     route: names.every(Boolean) ? names.join(" → ") : null,
-    total: withCurrency(t, currencyOf(input.country)).rs(cheapest.total),
-    perPerson: withCurrency(t, currencyOf(input.country)).rs(cheapest.perPerson),
+    total: withCurrency(t, currencyOf(input.country)).rs(total),
+    perPerson: withCurrency(t, currencyOf(input.country)).rs(perPerson),
     who: `${t.people(input.travellers)} · ${t.nightsLabel(input.nights)}`,
   };
 }

@@ -10,7 +10,7 @@ import { isLocale } from "@/i18n/locales.ts";
 export async function generateMetadata({ params, searchParams }: PageProps<"/[lang]">): Promise<Metadata> {
   const [{ lang }, q] = await Promise.all([params, searchParams]);
   if (!isLocale(lang) || typeof q.from !== "string") return {};
-  const query = new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : []))).toString();
+  const query = new URLSearchParams(Object.entries(q).flatMap(([k, v]) => [v ?? []].flat().map((x) => [k, x]))).toString();
   const { meta, appName } = DICTS[lang];
   return {
     openGraph: { title: meta.title, description: meta.description, siteName: appName, locale: lang, type: "website", images: [{ url: `/api/og?${query}`, width: 1200, height: 630 }] },

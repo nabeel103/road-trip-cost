@@ -3,16 +3,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { computeTrip, repriceTrip } from "./cost.ts";
 import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
-import { fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
-import { closedPasses, fuelFactorFor, passesOn, planTrip, reverseRoute, MissingFuelPriceError, type RouteData } from "./trip.ts";
+import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
+import { closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
 import { bestMotorwayVia, googleToll, withMotorwayOption } from "./routing.ts";
 import { withCurrency } from "../i18n/locales.ts";
 import { incr, getJSON, setJSON } from "./store.ts";
-import { decodePolyline } from "./polyline.ts";
+import { decodePolyline, encodePolyline, resampleLine } from "./polyline.ts";
 import { waysToSave } from "./savings.ts";
-import { cityPlace, currencyOf, daysSince, isHill, sceneryOf, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
+import { currencyOf, daysSince, hillShareOf, isHillAt, sceneryOf, type Place, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
 
-const P = (id: string) => cityPlace(id)!;
+// Test places (the app itself has no city list: places come from the place search).
+const PLACES: Record<string, Place> = {
+  lahore: { name: "Lahore", lat: 31.5204, lng: 74.3587 },
+  islamabad: { name: "Islamabad", lat: 33.6844, lng: 73.0479 },
+  murree: { name: "Murree", lat: 33.907, lng: 73.3943 },
+};
+const P = (id: string) => PLACES[id];
 
 const petrol: FuelPrice = { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA", sourceUrl: "" };
 const m2: TollRoad = { ref: "M-2", name: "M-2", lengthKm: 359, fares: { car: 1430, wagon: 2390 }, verifiedOn: "2026-07-06", sourceUrl: null };
@@ -108,10 +114,13 @@ test("planTrip: return doubles distance and charges tolls both ways", () => {
   assert.equal(ret.roadName, "M-2");
 });
 
-test("planTrip: hill destination or stop adds the hill fuel factor", () => {
-  assert.equal(planTrip({ ...base, to: P("islamabad") }, [route], ref).options[0].result.fuelFactor, 1);
-  assert.equal(planTrip(base, [route], ref).options[0].result.fuelFactor, 1.15); // Murree
-  assert.equal(planTrip({ ...base, to: P("islamabad"), stops: [P("murree")] }, [route], ref).options[0].result.fuelFactor, 1.15);
+test("planTrip: hill fuel follows the road's climbing share; hill hotels follow where you stay", () => {
+  assert.equal(planTrip(base, [route], ref).options[0].result.fuelFactor, 1); // no elevation data: flat
+  assert.equal(planTrip(base, [{ ...route, hillShare: 1 }], ref).options[0].result.fuelFactor, 1.15);
+  assert.equal(planTrip(base, [{ ...route, hillShare: 0.2 }], ref).options[0].result.fuelFactor, 1.03);
+  const summer = { ...base, month: 7 };
+  assert.equal(planTrip(summer, [route], ref, [false, true]).options[0].result.peakSeason, true); // Murree in the hills
+  assert.equal(planTrip(summer, [route], ref, [true, false]).options[0].result.peakSeason, false); // only the start is
 });
 
 test("planTrip: missing fuel price is an error, never a zero cost", () => {
@@ -141,15 +150,17 @@ test("input: prototype keys are not accepted as a style", () => {
   assert.equal(parseTripInput({ ...base, style: "toString" }).ok, false);
 });
 
-test("places: anywhere on Earth, names cleaned, old city-id links still work", () => {
+test("places: anywhere on Earth, names cleaned, no built-in city ids", () => {
   assert.deepEqual(parsePlace({ name: "Dubai", lat: 25.2, lng: 55.27 }), { name: "Dubai", lat: 25.2, lng: 55.27 }); // anywhere
   assert.equal(parsePlace({ name: "Nowhere", lat: 95, lng: 10 }), null);
   assert.equal(parsePlace({ name: "", lat: 31.5, lng: 74.3 }), null);
   assert.equal(parsePlace({ name: "x", lat: "NaN", lng: 74.3 }), null);
   assert.equal(parsePlace({ name: "Lahore\u0000\n", lat: 31.5, lng: 74.3 })?.name, "Lahore");
-  assert.deepEqual(parsePlace("lahore"), P("lahore"));
-  const old = parseTripInput(fromQuery(new URLSearchParams("from=lahore&to=murree&stops=islamabad&vehicle=sedan&travellers=4&nights=2&style=std")));
-  assert.ok(old.ok && old.input.stops[0].name === "Islamabad");
+  assert.equal(parsePlace("lahore"), null);
+  assert.deepEqual(parsePlace("31.5204,74.3587,Lahore"), P("lahore"));
+  // The first visit starts with both boxes empty: not a valid trip until the traveller picks them.
+  const empty = parseTripInput(DEFAULT_TRIP);
+  assert.ok(!empty.ok && empty.errors.includes("from") && empty.errors.includes("to"));
 });
 
 test("places: start and destination closer than 1 km are the same place", () => {
@@ -157,21 +168,42 @@ test("places: start and destination closer than 1 km are the same place", () => 
   assert.equal(r.ok, false);
 });
 
-test("hills: near a listed hill town or in the far north", () => {
-  assert.equal(isHill(P("murree")), true);
-  assert.equal(isHill({ lat: 33.96, lng: 73.45 }), true); // Bhurban, ~7 km from Murree
-  assert.equal(isHill({ lat: 35.49, lng: 72.58 }), true); // Kalam, north of 34.5°
-  assert.equal(isHill(P("lahore")), false);
+test("hills: high ground that rises and falls around it, from elevation", () => {
+  assert.equal(isHillAt(2290, 1200), true); // Murree
+  assert.equal(isHillAt(980, 900), true); // Mingora, in the Swat valley
+  assert.equal(isHillAt(540, 700), false); // Islamabad: the Margalla Hills nearby, but the city is low
+  assert.equal(isHillAt(1610, 120), false); // Denver: high but flat
 });
 
-test("scene scenery: from where the place is", () => {
-  assert.equal(sceneryOf(P("murree")), "mountain");
-  assert.equal(sceneryOf(P("lahore")), "temperate");
-  assert.equal(sceneryOf({ lat: 24.71, lng: 46.68 }), "desert"); // Riyadh
-  assert.equal(sceneryOf({ lat: 25.2, lng: 55.27 }), "desert"); // Dubai
-  assert.equal(sceneryOf({ lat: 13.75, lng: 100.5 }), "tropical"); // Bangkok
-  assert.equal(sceneryOf({ lat: 59.91, lng: 10.75 }), "cold"); // Oslo
-  assert.equal(sceneryOf({ lat: 51.5, lng: -0.13 }), "temperate"); // London
+test("hills: the share of a road that climbs or drops 2% or more", () => {
+  assert.equal(hillShareOf([200, 205, 210, 212, 215], 4), 0); // plains, 1 km steps
+  assert.equal(hillShareOf([600, 600, 650, 700, 760], 4), 0.75); // the last 3 km climb
+  assert.equal(hillShareOf([1600, 1605, 1610], 2), 0); // a high plateau is flat driving
+  assert.equal(hillShareOf([100], 10), 0);
+});
+
+test("scene scenery: mountains from elevation, otherwise the latitude's climate", () => {
+  assert.equal(sceneryOf(P("murree"), true), "mountain");
+  assert.equal(sceneryOf(P("lahore"), false), "temperate");
+  assert.equal(sceneryOf({ lat: 13.75, lng: 100.5 }, false), "tropical"); // Bangkok
+  assert.equal(sceneryOf({ lat: 59.91, lng: 10.75 }, false), "cold"); // Oslo
+  assert.equal(sceneryOf({ lat: 51.5, lng: -0.13 }, false), "temperate"); // London
+});
+
+test("polyline: encode is decode's inverse; resampling keeps the ends and spaces points evenly", () => {
+  const line: LatLng[] = [[31.5204, 74.3587], [33.6844, 73.0479], [33.907, 73.3943]];
+  assert.deepEqual(decodePolyline(encodePolyline(line)), line);
+  const r = resampleLine([[0, 0], [0, 1], [0, 3]], 4);
+  assert.deepEqual(r[0], [0, 0]);
+  assert.deepEqual(r.at(-1), [0, 3]);
+  assert.ok(Math.abs(r[1][1] - 1) < 1e-9 && Math.abs(r[2][1] - 2) < 1e-9, JSON.stringify(r));
+});
+
+test("scene route: places sit at their share of the road", () => {
+  const line: LatLng[] = [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]];
+  const { at, line: thin } = routeShape(line, [{ name: "A", lat: 0, lng: 0 }, { name: "B", lat: 0.01, lng: 1 }, { name: "C", lat: 0, lng: 4 }], 5);
+  assert.equal(thin.length, 5);
+  assert.deepEqual(at, [0, 0.25, 1]);
 });
 
 test("hotel slider: a chosen room rate replaces the style rate and is marked as the user's", () => {
@@ -254,7 +286,7 @@ test("google steps: road numbers inside turn text are found", () => {
 test("ways to save: priced with the real maths, biggest first, no road tip when tolls are incomplete", () => {
   const opt = (total: number, missing: string[] = []) => {
     const tolls = { ...noTolls(total), missing };
-    return { road: "M-2", roadName: null, minutes: 60, tolls, passes: [], result: computeTrip(base, { km: 752, fuel: petrol, fuelFactor: 1, tolls }) };
+    return { road: "M-2", roadName: null, minutes: 60, line: [], tolls, passes: [], result: computeTrip(base, { km: 752, fuel: petrol, fuelFactor: 1, tolls }) };
   };
   const options = [opt(2860), opt(600)];
   const tips = waysToSave(base, options, 0);
@@ -267,15 +299,12 @@ test("ways to save: priced with the real maths, biggest first, no road tip when 
   assert.ok(waysToSave({ ...base, style: "eco", nights: 0 }, [opt(0)], 0).every((t) => t.kind === "share"));
 });
 
-test("hills: the fuel extra is scaled by the share of the route in the hills", () => {
-  // 3 equal legs on the plains (Lahore→north), then 1 leg up to Murree: a quarter of the line is hilly.
-  const line: LatLng[] = [[31.5, 74.0], [32.0, 74.0], [32.5, 74.0], [33.0, 74.0]].map(([la, ln]) => [la, ln] as LatLng);
-  const flat = fuelFactorFor([P("lahore"), P("murree")], line);
-  assert.equal(flat, 1); // none of these points is near a hill town
-  const up: LatLng[] = [[33.6, 73.0], [33.65, 73.1], [33.7, 73.2], [33.75, 73.3], [33.9, 73.39]]; // last leg reaches Murree
-  const f = fuelFactorFor([P("islamabad"), P("murree")], up);
-  assert.ok(f > 1 && f < 1.15, `partly hilly route: ${f}`);
-  assert.equal(fuelFactorFor([P("lahore"), P("murree")]), 1.15); // no line: the old whole-trip rule
+test("hills: the fuel extra is scaled by the share of the road in the hills", () => {
+  assert.equal(fuelFactorFor(0), 1);
+  assert.equal(fuelFactorFor(), 1); // no elevation data
+  assert.equal(fuelFactorFor(0.5), 1.075);
+  assert.equal(fuelFactorFor(1), 1.15);
+  assert.equal(fuelFactorFor(3), 1.15); // never more than the whole road
 });
 
 test("tolls: repeated passes of one plaza are grouped with a count", () => {
@@ -332,8 +361,8 @@ test("season: summer raises the typical hill hotel rate, never a rate the travel
   assert.equal(computeTrip({ ...base, month: 12 }, { ...o, hill: true }).rates.roomPerNight, 9000);
   assert.equal(computeTrip({ ...base, month: 7 }, o).rates.roomPerNight, 9000); // not a hill trip
   assert.equal(computeTrip({ ...base, month: 7, roomRate: 7000 }, { ...o, hill: true }).rates.roomPerNight, 7000);
-  const r = planTrip({ ...base, month: 7 }, [{ km: 340, minutes: 300, line: [], steps: [] }], ref);
-  assert.equal(r.options[0].result.peakSeason, true); // Murree is in the hills
+  const r = planTrip({ ...base, month: 7 }, [{ km: 340, minutes: 300, line: [], steps: [] }], ref, [false, true]);
+  assert.equal(r.options[0].result.peakSeason, true); // Murree is in the hills (elevation says so)
   assert.equal(repriceTrip({ ...base, month: 1 }, r.options[0].result, r.options[0].tolls).peakSeason, false); // re-priced in the browser
 });
 
@@ -412,4 +441,21 @@ test("money: rupees keep their own format, other currencies use the platform's",
   assert.equal(withCurrency(t, "EUR").rs(1.8), "€1.80"); // a litre of fuel keeps its cents
   assert.equal(withCurrency(t, "EUR").rs(40), "€40");
   assert.equal(withCurrency(t, null).rs(1234), "1,234");
+});
+
+test("stopIndexFor: a stop picked on the map goes where it adds the least driving", () => {
+  const trip = { from: P("lahore"), to: P("murree"), stops: [P("islamabad")] };
+  assert.equal(stopIndexFor({ ...trip, stops: [] }, { name: "Gujranwala", lat: 32.16, lng: 74.19 }), 0);
+  assert.equal(stopIndexFor(trip, { name: "Gujranwala", lat: 32.16, lng: 74.19 }), 0); // before Islamabad
+  assert.equal(stopIndexFor(trip, { name: "Bhara Kahu", lat: 33.74, lng: 73.18 }), 1); // after it, towards Murree
+});
+
+test("share link: carries the road picked, so the link, its picture and the message show one total", () => {
+  const plan = (roads: (string | null)[]) => ({ input: base, options: roads.map((road) => ({ road })) as RouteOption[] });
+  const opened = (p: ReturnType<typeof plan>, i: number) => pickedRoad(p.options, new URLSearchParams(shareQuery(p, i)).get("road"));
+  for (const roads of [["N-5", "M-2"], ["M-2", "M-2"], [null, null]]) for (const i of [0, 1]) assert.equal(opened(plan(roads), i), i);
+  assert.ok(!shareQuery(plan(["M-2"]), 0).includes("road="));
+  assert.equal(pickedRoad(plan(["N-5", "M-2"]).options, null), 0); // older links
+  assert.equal(pickedRoad(plan(["N-5"]).options, "M-2"), 0); // that road is no longer offered
+  assert.ok(parseTripInput(fromQuery(new URLSearchParams(shareQuery(plan(["N-5", "M-2"]), 1)))).ok);
 });

@@ -1,5 +1,5 @@
 // Smoke test of the built app: starts `next start`, checks the pages and API answer as expected, stops it.
-// Needs no keys or network: place search falls back to the city list, invalid trips are refused before routing.
+// Needs no keys or network: place search may say it is down, invalid trips are refused before routing.
 // Run after `npm run build`: npm run smoke
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
@@ -38,14 +38,25 @@ const checks = {
     assert.equal(res.status, 400);
     assert.ok((await res.json()).errors.includes("travellers"));
   },
-  "place search falls back to the city list": async () => {
-    const res = await fetch(`${BASE}/api/places?q=lah&session=smoke-test-1`);
-    assert.equal(res.status, 200);
-    assert.ok((await res.json()).suggestions.some((s) => s.main === "Lahore"));
+  "place search answers, or says it is down (no Google key)": async () => {
+    const res = await fetch(`${BASE}/api/places?q=lah&session=smoke-test-1&lang=en`), data = await res.json();
+    if (res.ok) assert.ok(Array.isArray(data.suggestions));
+    else assert.deepEqual([res.status, data], [502, { error: "placesDown" }]);
   },
   "fuel prices load": async () => assert.ok((await (await fetch(`${BASE}/api/fuel`)).json()).fuel.length >= 2),
-  "sitemap lists the route pages": async () => assert.match(await (await fetch(`${BASE}/sitemap.xml`)).text(), /\/en\/trip\/lahore-to-murree/),
-  "route page renders its heading": async () => assert.match(await (await fetch(`${BASE}/en/trip/lahore-to-murree`)).text(), /Lahore to Murree/),
+  "sitemap lists both languages": async () => {
+    const xml = await (await fetch(`${BASE}/sitemap.xml`)).text();
+    for (const l of ["en", "ur"]) assert.match(xml, new RegExp(`<loc>[^<]+/${l}</loc>`));
+  },
+  "a share link's preview image keeps every stop and the road picked": async () => {
+    const q = "from=31.52,74.35,Lahore&to=33.68,73.04,Islamabad&stop=32.18,74.19,Gujranwala&stop=32.94,73.72,Jhelum&vehicle=sedan&travellers=4&nights=2&style=std&road=M-2";
+    const html = await (await fetch(`${BASE}/en?${q}`, { headers: { "user-agent": "WhatsApp/2.0" } })).text();
+    const image = html.match(/og:image" content="([^"]+)"/)?.[1].replaceAll("&amp;", "&");
+    assert.ok(image, "no preview image");
+    const sent = new URL(image).searchParams;
+    assert.equal(sent.getAll("stop").length, 2);
+    assert.equal(sent.get("road"), "M-2");
+  },
 };
 
 let failed = 0;

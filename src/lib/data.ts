@@ -1,13 +1,15 @@
-// Domain types and fixed catalogue (cities, vehicles, trip styles). Pure: no I/O.
-// Changing figures (fuel prices, tolls) are loaded by the adapter in refdata.ts.
+// Domain types and fixed catalogue (vehicles, trip styles). Pure: no I/O.
+// Places come only from the place search (Google); changing figures (fuel prices, tolls) from refdata.ts.
 
 export type VehicleClass = "car" | "wagon";
 export type FuelType = "petrol" | "diesel";
 export const FUELS: FuelType[] = ["petrol", "diesel"];
 
-// Any point the user picks (Google place or a listed city). cc: ISO country code, when the place search gave one.
+// Any point the user picks in the place search. cc: ISO country code, when the place search gave one.
 export type Place = { name: string; lat: number; lng: number; cc?: string };
-export type City = Place & { id: string; hill?: boolean };
+// A box the user hasn't filled yet. The trip starts with From and To empty.
+export const NO_PLACE: Place = { name: "", lat: 0, lng: 0 };
+export const hasPlace = (p: Place) => p.name !== "";
 
 // Countries the app has its own figures for: fuel prices, toll plazas and motorway fares, hotel and food levels,
 // hire rates. Everywhere else tolls come from Google Routes, and the traveller types fuel, hotel and food prices.
@@ -16,12 +18,6 @@ export type City = Place & { id: string; hill?: boolean };
 export const HOME_COUNTRY = "PK";
 export const hasLocalData = (cc: string) => cc === HOME_COUNTRY;
 
-// Rough box around Pakistan, for the hill rules (they are Pakistan's northern areas).
-const PK_BOUNDS = { minLat: 23.5, maxLat: 37.2, minLng: 60.8, maxLng: 77.9 };
-const inPakistan = (p: Point) => p.lat >= PK_BOUNDS.minLat && p.lat <= PK_BOUNDS.maxLat && p.lng >= PK_BOUNDS.minLng && p.lng <= PK_BOUNDS.maxLng;
-const HILL_RADIUS_KM = 30;
-const NORTHERN_AREAS_LAT = 34.5; // north of this (Swat, Naran, Gilgit-Baltistan…) is mountain driving
-
 export type Point = Pick<Place, "lat" | "lng">;
 
 export const kmBetween = (a: Point, b: Point) => {
@@ -29,26 +25,30 @@ export const kmBetween = (a: Point, b: Point) => {
   return Math.hypot(a.lat - b.lat, (a.lng - b.lng) * k) * 111.32;
 };
 
-// ponytail: proximity to listed hill towns + a latitude line; use an elevation API if this misjudges places.
-export const isHill = (p: Point) =>
-  inPakistan(p) && (p.lat >= NORTHERN_AREAS_LAT || CITIES.some((c) => c.hill && kmBetween(c, p) <= HILL_RADIUS_KM));
-
-// The look of the background road scene, from where a place is.
-export type Scenery = "mountain" | "cold" | "desert" | "tropical" | "temperate";
-// [minLat, maxLat, minLng, maxLng]: Sahara, Arabia, Iranian plateau, Thar, US south-west, inner Australia, Atacama.
-const DESERTS = [[16, 31, -17, 33], [15, 32, 34, 60], [27, 35, 52, 62], [24, 29.5, 68.5, 73.5], [31, 37.5, -116.5, -108], [-32, -19, 116, 145], [-27, -18, -71, -68]];
-// ponytail: rough boxes and latitude lines; use land-cover or elevation data if it misjudges places.
-export const sceneryOf = (p: Point): Scenery =>
-  isHill(p) ? "mountain"
-  : Math.abs(p.lat) >= 58 ? "cold"
-  : DESERTS.some(([a, b, c, d]) => p.lat >= a && p.lat <= b && p.lng >= c && p.lng <= d) ? "desert"
-  : Math.abs(p.lat) < 20 ? "tropical"
-  : "temperate";
-
-export const cityPlace = (id: string): Place | undefined => {
-  const c = CITIES.find((x) => x.id === id);
-  return c && { name: c.name, lat: c.lat, lng: c.lng };
+// Hills, from real elevation (src/lib/elevation.ts asks Google). A place is in the hills when it is high AND the
+// land around it rises and falls: Murree and Swat are; Islamabad (low), Denver and Mexico City (flat plateaus) aren't.
+// ponytail: two thresholds tuned on Pakistan's hill towns; revisit if a region's hill stations misjudge.
+export const HILL = {
+  minElevationM: 900, // the place itself
+  minReliefM: 300, // highest minus lowest point within RING_KM around it
+  ringKm: 5,
+  gradeMPerKm: 20, // a stretch of road climbing or dropping this much (2%) counts as hill driving
 };
+export const isHillAt = (elevationM: number, reliefM: number) => elevationM >= HILL.minElevationM && reliefM >= HILL.minReliefM;
+
+// The share of a road in the hills, from elevations sampled at equal spacing along it: the stretches that climb or drop.
+export function hillShareOf(elevations: number[], km: number): number {
+  if (elevations.length < 2 || km <= 0) return 0;
+  const stepKm = km / (elevations.length - 1);
+  let hilly = 0;
+  for (let i = 1; i < elevations.length; i++) if (Math.abs(elevations[i] - elevations[i - 1]) / stepKm >= HILL.gradeMPerKm) hilly++;
+  return hilly / (elevations.length - 1);
+}
+
+// The look of the background road scene: mountains from elevation, otherwise the climate band of the latitude.
+export type Scenery = "mountain" | "cold" | "tropical" | "temperate";
+export const sceneryOf = (p: Point, hill: boolean): Scenery =>
+  hill ? "mountain" : Math.abs(p.lat) >= 58 ? "cold" : Math.abs(p.lat) < 20 ? "tropical" : "temperate";
 
 // Each country's currency (ISO 4217), for showing money. A country not listed shows plain numbers.
 const CURRENCIES: Record<string, string[]> = {
@@ -96,32 +96,6 @@ export type TollPlaza = {
 };
 
 export type RefData = { fuel: FuelPrice[]; roads: TollRoad[]; plazas: TollPlaza[] };
-
-// City centres; routing snaps them to the nearest road.
-export const CITIES: City[] = [
-  { id: "lahore", name: "Lahore", lat: 31.5204, lng: 74.3587 },
-  { id: "islamabad", name: "Islamabad", lat: 33.6844, lng: 73.0479 },
-  { id: "rawalpindi", name: "Rawalpindi", lat: 33.5651, lng: 73.0169 },
-  { id: "karachi", name: "Karachi", lat: 24.8607, lng: 67.0011 },
-  { id: "hyderabad", name: "Hyderabad", lat: 25.396, lng: 68.3578 },
-  { id: "faisalabad", name: "Faisalabad", lat: 31.4504, lng: 73.135 },
-  { id: "multan", name: "Multan", lat: 30.1575, lng: 71.5249 },
-  { id: "peshawar", name: "Peshawar", lat: 34.0151, lng: 71.5249 },
-  { id: "gujranwala", name: "Gujranwala", lat: 32.1877, lng: 74.1945 },
-  { id: "sialkot", name: "Sialkot", lat: 32.4945, lng: 74.5229 },
-  { id: "sargodha", name: "Sargodha", lat: 32.0836, lng: 72.6711 },
-  { id: "bahawalpur", name: "Bahawalpur", lat: 29.3956, lng: 71.6836 },
-  { id: "sukkur", name: "Sukkur", lat: 27.7052, lng: 68.8574 },
-  { id: "quetta", name: "Quetta", lat: 30.1798, lng: 66.975 },
-  { id: "abbottabad", name: "Abbottabad", lat: 34.1688, lng: 73.2215, hill: true },
-  { id: "murree", name: "Murree", lat: 33.907, lng: 73.3943, hill: true },
-  { id: "naran", name: "Naran", lat: 34.909, lng: 73.651, hill: true },
-  { id: "swat", name: "Swat (Mingora)", lat: 34.7795, lng: 72.36, hill: true },
-  { id: "chitral", name: "Chitral", lat: 35.8518, lng: 71.7864, hill: true },
-  { id: "gilgit", name: "Gilgit", lat: 35.9208, lng: 74.308, hill: true },
-  { id: "hunza", name: "Hunza (Karimabad)", lat: 36.3167, lng: 74.665, hill: true },
-  { id: "skardu", name: "Skardu", lat: 35.2971, lng: 75.6333, hill: true },
-];
 
 // Names and examples are display text: they live in src/i18n, keyed by id.
 export const VEHICLES: Vehicle[] = [
@@ -189,27 +163,6 @@ export const daysSince = (iso: string, now = new Date()) => Math.floor((now.getT
 // Quick picks on the questions screen (labels in src/i18n).
 export const QUICK_TRAVELLERS = [2, 4, 6, 10];
 export const QUICK_NIGHTS = [0, 2, 3, 7];
-
-// One-tap trips on the planner, by city id.
-export const POPULAR_TRIPS: { from: string; to: string; nights: number }[] = [
-  { from: "lahore", to: "murree", nights: 2 },
-  { from: "lahore", to: "islamabad", nights: 1 },
-  { from: "islamabad", to: "naran", nights: 2 },
-  { from: "islamabad", to: "swat", nights: 2 },
-  { from: "karachi", to: "hyderabad", nights: 0 },
-  { from: "lahore", to: "hunza", nights: 4 },
-];
-
-// Route pages (/en/trip/lahore-to-murree): any two listed cities. The popular trips are prerendered and in the sitemap.
-export const routeSlug = (from: string, to: string) => `${from}-to-${to}`;
-export function parseRouteSlug(slug: string): { from: string; to: string } | null {
-  const [from, to, ...rest] = slug.split("-to-");
-  const known = (id: string | undefined) => CITIES.some((c) => c.id === id);
-  return !rest.length && from !== to && known(from) && known(to) ? { from, to: to! } : null;
-}
-
-// Destinations the intro headline rotates through, by city id.
-export const INTRO_DESTINATIONS = ["murree", "naran", "hunza", "swat", "islamabad"];
 
 // A point on each motorway (from scripts/find-motorway-vias.mjs). When the routing service offers no motorway
 // for an A-to-B trip, one more route is asked for through the nearest of these, so "via M-2" is always a choice

@@ -1,11 +1,11 @@
 // Presentation: builds user-facing text from domain numbers. Logic lives here once; words come from the dictionary (t).
-import { CITIES, DRIVER_PER_NIGHT, HOME_COUNTRY, currencyOf, kmBetween, type Place, type Vehicle } from "@/lib/data.ts";
+import { DRIVER_PER_NIGHT, HOME_COUNTRY, currencyOf, type Vehicle } from "@/lib/data.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { CostLine, TripResult } from "@/lib/cost.ts";
 import type { TollItem } from "@/lib/tolls.ts";
 import type { Saving } from "@/lib/savings.ts";
-import { DICTS, type Dict } from "@/i18n/index.ts";
-import { LOCALES, withCurrency } from "@/i18n/locales.ts";
+import type { Dict } from "@/i18n/index.ts";
+import { withCurrency } from "@/i18n/locales.ts";
 
 // The dictionary with money in a saved trip's currency (recent-trip cards: each may be from another country).
 export const tForQuery = (t: Dict, q: string) => withCurrency(t, currencyOf(new URLSearchParams(q).get("country") ?? HOME_COUNTRY));
@@ -16,31 +16,12 @@ export const dateLabel = (t: Dict, iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(t.dateLocale, { day: "numeric", month: "short", year: "numeric" });
 export const mileageHint = (t: Dict, v: Vehicle) => (v.id === "other" ? t.mileageHintOther : t.mileageHint(t.vehicles[v.id].name, t.kmPerL(v.mileage)));
 
-// A built-in city with its name in the visitor's language.
-export const cityPlace = (t: Dict, id: string): Place | undefined => {
-  const c = CITIES.find((x) => x.id === id);
-  return c && { name: t.cities[id] ?? c.name, lat: c.lat, lng: c.lng, cc: HOME_COUNTRY };
-};
-// A listed city named in any language becomes its name in this one. Share links and recent trips carry the name
-// they were made in, so a link made on /en showed "Lahore سے Murree" on /ur. Other places keep their own name.
-const SAME_CITY_KM = 2;
-export function localizePlace(t: Dict, p: Place): Place {
-  const c = CITIES.find((x) => kmBetween(x, p) <= SAME_CITY_KM && [x.name, ...LOCALES.map((l) => DICTS[l].cities[x.id])].includes(p.name));
-  return c ? { ...p, name: t.cities[c.id] ?? c.name } : p;
-}
-export const localizeTrip = (t: Dict, trip: TripInput): TripInput => ({
-  ...trip, from: localizePlace(t, trip.from), to: localizePlace(t, trip.to), stops: trip.stops.map((s) => localizePlace(t, s)),
-});
-
-// "Swat (Mingora)" → "Swat", for chips and the headline.
-export const shortName = (name: string) => name.split(" (")[0];
-
 export const routeLabel = (t: Dict, trip: TripInput) => [trip.from, ...trip.stops, trip.to].map((p) => p.name).join(t.routeJoin);
 export const roadLabel = (t: Dict, road: string | null, roadName: string | null) =>
   road ? t.via(road.startsWith("M-") ? road : (t.roads[road] ?? roadName ?? road)) : t.mainRoute;
 
 export function savingText(t: Dict, s: Saving): { title: string; detail: string } {
-  if (s.kind === "share") return { title: t.saving.share, detail: t.saving.shareDetail(t.rs(s.perPerson), t.rs(s.now)) };
+  if (s.kind === "share") return { title: t.saving.share, detail: t.saving.shareDetail(t.rs(s.perPerson), t.rs(s.now), t.rs(s.total)) };
   const title = s.kind === "route" ? t.saving.route(roadLabel(t, s.road, s.roadName)) : t.saving[s.kind];
   return { title, detail: t.saving.save(t.rs(s.save)) };
 }
@@ -65,7 +46,9 @@ export function costSource(t: Dict, line: CostLine, r: TripResult, localTolls: b
   if (line.category === "toll") return localTolls ? t.cost.tollSource : t.cost.tollSourceRoute;
 }
 
-export const tollName = (t: Dict, item: TollItem) => (item.kind === "route" ? t.cost.routeToll : item.name);
+// "Near X": a plaza OpenStreetMap has no name for, called by its nearest town (scripts/name-plazas.mjs).
+export const tollName = (t: Dict, item: TollItem) =>
+  item.kind === "route" ? t.cost.routeToll : item.name.startsWith("Near ") ? t.cost.near(item.name.slice(5)) : item.name;
 
 // What the toll covers, then how sure we are of its rate (data honesty: every toll figure shows its date).
 export function tollDetail(t: Dict, item: TollItem): string {

@@ -1,13 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { VEHICLES, LIMITS, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
 import { closedPasses, tripStops } from "@/lib/trip.ts";
 import { groupTolls, tollsIncomplete } from "@/lib/tolls.ts";
-import { waysToSave } from "@/lib/savings.ts";
+import { waysToSave, type Saving } from "@/lib/savings.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { RouteOption, TripPlan } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
-import { BreakdownBar, Button, CostRow, Notice, NumberField, Slider, Stepper, TotalCard, TrustBadge, radioKeys } from "./ui";
+import { BreakdownBar, Button, CostRow, Icon, Notice, NumberField, Slider, Stepper, TotalCard, TrustBadge, radioKeys } from "./ui";
 import { RouteMap } from "./RouteMap";
 import { MonthPicker, OwnPrices } from "./Questions";
 import { track } from "./track";
@@ -68,14 +68,33 @@ function useShare(title: string, text: string) {
 function WaysToSave({ plan, pick, setPick, trip, edit }: { plan: TripPlan; pick: number; setPick: (i: number) => void; trip: TripInput; edit: Edit }) {
   const t = useT();
   const tips = waysToSave(trip, plan.options, pick);
-  if (!tips.length) return null;
+  // The last tip applied and how to reverse it. Offered while the trip still holds what the tip set.
+  const [applied, setApplied] = useState<{ title: string; pick: number; patch: Partial<TripInput>; before: Partial<TripInput>; pickBefore: number } | null>(null);
+  const holds = applied && pick === applied.pick && Object.entries(applied.patch).every(([k, v]) => trip[k as keyof TripInput] === v);
+  if (!tips.length && !holds) return null;
+  const apply = (s: Saving, title: string) => {
+    track("Way to save", { kind: s.kind });
+    const patch = s.kind === "route" ? {} : s.patch;
+    setApplied({ title, patch, pick: s.kind === "route" ? s.pick : pick, pickBefore: pick,
+      before: Object.fromEntries(Object.keys(patch).map((k) => [k, trip[k as keyof TripInput]])) });
+    if (s.kind === "route") setPick(s.pick); else edit(s.patch);
+  };
+  const undo = () => { if (!applied) return; if (applied.pickBefore !== pick) setPick(applied.pickBefore); else edit(applied.before); setApplied(null); };
   return (
     <section className="rounded-2xl border border-line bg-raised p-4 flex flex-col gap-2">
       <h2 className="text-lg font-semibold m-0">{t.result.waysToSave}</h2>
+      <div role="status">
+        {holds && (
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-brand-soft ps-4 pe-1">
+            <span className="text-sm font-medium">{t.result.applied(applied.title)}</span>
+            <Button variant="quiet" onClick={undo}>{t.result.undo}</Button>
+          </div>
+        )}
+      </div>
       {tips.map((s) => {
         const { title, detail } = savingText(t, s);
         return (
-          <button key={s.kind} onClick={() => { track("Way to save", { kind: s.kind }); if (s.kind === "route") setPick(s.pick); else edit(s.patch); }}
+          <button key={s.kind} onClick={() => apply(s, title)}
             className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border-[1.5px] border-line bg-surface px-4 py-3 text-start hover:border-brand transition">
             {/* Wraps under the title on phones instead of squeezing it to a word a line. */}
             <span className="font-semibold">{title}</span>
@@ -83,7 +102,7 @@ function WaysToSave({ plan, pick, setPick, trip, edit }: { plan: TripPlan; pick:
           </button>
         );
       })}
-      <span className="text-xs text-muted">{t.result.applyHint}</span>
+      {tips.length > 0 && <span className="text-xs text-muted">{t.result.applyHint}</span>}
     </section>
   );
 }
@@ -134,9 +153,9 @@ function FamilySplit({ total, travellers }: { total: number; travellers: number 
   );
 }
 
-export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }: {
+export function Result({ plan, option, pick, setPick, trip, edit, editRoute, editAnswer }: {
   plan: TripPlan; option: RouteOption; pick: number; setPick: (i: number) => void; trip: TripInput;
-  edit: Edit; editAnswers: () => void;
+  edit: Edit; editRoute: () => void; editAnswer: (step: number) => void;
 }) {
   const t = useT(), r = t.result;
   const [showAll, setShowAll] = useState(false);
@@ -144,7 +163,13 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
   const vehicle = VEHICLES.find((v) => v.id === trip.vehicle)!;
   const suggested = suggestedRooms(trip.travellers);
   const route = routeLabel(t, trip);
+  const routeLines = useMemo(() => plan.options.map((o) => o.line), [plan.options]);
   const legs = trip.trip === "return" ? 2 : 1;
+  // Each answer in the summary and the question it belongs to.
+  const answers: [string, number][] = [
+    [t.people(trip.travellers), 0], [t.vehicles[vehicle.id].name, 1],
+    [legs === 2 ? t.questions.drive.return : t.questions.drive.oneway, 1], [t.nightsLabel(trip.nights), 2],
+  ];
   const { share, copy, copied } = useShare(r.shareTitle, r.shareText(route, t.rs(result.total), t.rs(result.perPerson), trip.travellers));
   const lines = showAll ? result.lines : [...result.lines].sort((a, b) => b.amount - a.amount).slice(0, TOP_COSTS);
   const local = hasLocalData(trip.country);
@@ -155,37 +180,46 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
 
   return (
     <div className="enter basis-full min-w-0 flex flex-col gap-6">
-      <div className="flex flex-wrap justify-between items-end gap-3">
-        <div>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h1 className="font-display text-[32px] leading-[38px] font-semibold m-0">{route}</h1>
-          <p className="text-muted m-0">
-            {r.tripLine({ isReturn: legs === 2, km: t.km(result.km), people: t.people(trip.travellers), nights: t.nightsLabel(trip.nights), vehicle: t.vehicles[vehicle.id].name })}
-          </p>
+          <Button variant="secondary" icon="edit" onClick={editRoute}>{r.editRoute}</Button>
         </div>
-        <Button variant="secondary" icon="edit" onClick={editAnswers}>{r.changeAnswers}</Button>
+        {/* The answers behind the total: each opens the question that sets it. */}
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={r.changeAnswers}>
+          {answers.map(([text, step]) => (
+            <button key={text} onClick={() => editAnswer(step)} aria-label={r.changeAnswer(text)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line-strong bg-raised px-3 text-sm font-medium transition hover:border-brand">
+              {text}<span className="text-muted"><Icon name="edit" size={14} /></span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="h-[380px] sm:h-[420px]">
-        <RouteMap places={tripStops(trip)} label={route} road={roadLabel(t, option.road, option.roadName)}
-          distance={t.km(result.km / legs)} time={t.duration(option.minutes)} tolls={option.tolls.items.length / legs} />
-      </div>
-
-      {plan.options.length > 1 && <RoutePicker options={plan.options} pick={pick} setPick={setPick} />}
-
-      {tolls.noRoadNames && <Notice tone="warning" title={r.noNamesTitle}>{r.noNamesBody}</Notice>}
-      {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
-      {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}
-      {tolls.unknown && <Notice tone="warning" title={r.unknownTollsTitle}>{r.unknownTollsBody}</Notice>}
-      {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel!.effectiveFrom))}</Notice>}
-      <PassNotices passes={option.passes} month={trip.month} />
-
-      <div className="grid gap-6 items-start grid-cols-[repeat(auto-fit,minmax(320px,1fr))]">
-        <div className="flex flex-col gap-4">
+      {/* The answer first: the total, then the roads that change it, then the map. */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-4">
           <TotalCard total={result.total} range={result.range} perPerson={result.perPerson} travellers={trip.travellers}>
             <Button icon="share" onClick={share}>{r.share}</Button>
             <Button variant="secondary" icon="link" onClick={copy}>{copied ? r.copied : r.copy}</Button>
             <span className="basis-full text-xs text-muted">{r.saved}</span>
           </TotalCard>
+          {tolls.noRoadNames && <Notice tone="warning" title={r.noNamesTitle}>{r.noNamesBody}</Notice>}
+          {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
+          {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}
+          {tolls.unknown && <Notice tone="warning" title={r.unknownTollsTitle}>{r.unknownTollsBody}</Notice>}
+          {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel!.effectiveFrom))}</Notice>}
+          <PassNotices passes={option.passes} month={trip.month} />
+          {plan.options.length > 1 && <RoutePicker options={plan.options} pick={pick} setPick={setPick} />}
+        </div>
+        <div className="h-[280px] sm:h-[340px] lg:h-auto lg:min-h-[340px]">
+          <RouteMap places={tripStops(trip)} routes={routeLines} pick={pick} onPick={setPick} label={route} road={roadLabel(t, option.road, option.roadName)}
+            distance={t.km(result.km / legs)} time={t.duration(option.minutes)} />
+        </div>
+      </div>
+
+      <div className="grid gap-6 items-start grid-cols-[repeat(auto-fit,minmax(320px,1fr))]">
+        <div className="flex flex-col gap-4">
           <FamilySplit total={result.total} travellers={trip.travellers} />
           <WaysToSave plan={plan} pick={pick} setPick={setPick} trip={trip} edit={edit} />
           <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-3">
@@ -235,7 +269,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editAnswers }:
                   <div className="font-semibold">{tollName(t, item)}{count > 1 && <span className="font-normal text-muted tabular"> {r.times(count)}</span>}</div>
                   <div className="text-xs text-muted">
                     {tollDetail(t, item)}
-                    {item.sourceUrl && <> · <a className="text-brand" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{r.source}</a></>}
+                    {item.sourceUrl && <> · <a className="-my-3.5 inline-flex min-h-11 items-center px-1.5 text-brand underline" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{r.source}</a></>}
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-1">

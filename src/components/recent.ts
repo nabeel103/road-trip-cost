@@ -22,9 +22,10 @@ function parse(raw: string | null): RecentTrip[] {
 
 const readRaw = () => { try { return localStorage.getItem(KEY); } catch { return null; } }; // blocked storage (private mode)
 
-export function saveRecent(trip: RecentTrip) {
+// replaces: the link this trip was saved under before an edit, so an edit updates it instead of adding a copy.
+export function saveRecent(trip: RecentTrip, replaces: string | null) {
   try {
-    const list = [trip, ...parse(readRaw()).filter((r) => r.q !== trip.q)].slice(0, MAX);
+    const list = [trip, ...parse(readRaw()).filter((r) => r.q !== trip.q && r.q !== replaces)].slice(0, MAX);
     localStorage.setItem(KEY, JSON.stringify(list));
     listeners.forEach((l) => l());
   } catch { /* storage full or blocked: the trip still works, it just isn't remembered */ }

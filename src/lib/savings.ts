@@ -8,7 +8,7 @@ import type { RouteOption } from "./trip.ts";
 export type Saving =
   | { kind: "route"; pick: number; road: string | null; roadName: string | null; save: number }
   | { kind: "style" | "night"; patch: Partial<TripInput>; save: number }
-  | { kind: "share"; patch: Partial<TripInput>; perPerson: number; now: number };
+  | { kind: "share"; patch: Partial<TripInput>; perPerson: number; now: number; total: number };
 
 const MIN_SAVE = 500; // smaller differences aren't worth changing plans for
 const MIN_SHARE_DROP = 200;
@@ -33,8 +33,8 @@ export function waysToSave(i: TripInput, options: RouteOption[], pick: number): 
 
   // One more person sharing: only when it lowers each person's share (an extra room can cancel it out).
   if (i.travellers < LIMITS.travellers.max) {
-    const patch = { travellers: i.travellers + 1 }, each = price(patch).perPerson;
-    if (cur.result.perPerson - each >= MIN_SHARE_DROP) money.push({ kind: "share", patch, perPerson: each, now: cur.result.perPerson });
+    const patch = { travellers: i.travellers + 1 }, priced = price(patch), each = priced.perPerson;
+    if (cur.result.perPerson - each >= MIN_SHARE_DROP) money.push({ kind: "share", patch, perPerson: each, now: cur.result.perPerson, total: priced.total });
   }
   return money.slice(0, MAX_TIPS);
 }

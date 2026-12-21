@@ -43,8 +43,6 @@ export const en = {
   mainRoute: "Main route",
   // Everyday names for roads that have no toll_roads row (motorways use their own name).
   roads: { "N-5": "GT Road (N-5)" } as Record<string, string>,
-  // Display names for built-in cities, when they differ from src/lib/data.ts CITIES.
-  cities: {} as Record<string, string>,
 
   fuels: { petrol: "Petrol", diesel: "Diesel" } satisfies Record<FuelType, string>,
   vehicles: {
@@ -61,19 +59,11 @@ export const en = {
   trust: { verified: "Verified", live: "Live price", estimate: "Estimate", yours: "Your input" } satisfies Record<Trust, string>,
   categories: { fuel: "Fuel", toll: "Tolls", hire: "Hired car and driver", food: "Food", stay: "Hotel", parking: "Parking", other: "Other" } satisfies Record<Category, string>,
 
-  intro: {
-    srTitle: "What will your road trip cost?",
-    headline: ["What will ", " cost?"] as [string, string], // the destination goes between
-    sub: "Fuel, tolls, food and hotel for the whole family, and each person's share. Worked out in under a minute.",
-    cta: "Estimate my trip cost",
-    free: "Free, no sign-up.",
-    lastTrip: "Your last trip",
-  },
   each: (amount: string) => `${amount} each`,
 
   landing: {
-    title: "Where are you going?",
-    sub: "Search any city, town or place. Add stops on the way if you like.",
+    title: "What will your road trip cost?",
+    sub: "Fuel, tolls, food and hotel, and each person's share. Free, no sign-up.",
     from: "From",
     to: "To",
     stop: (i: number) => `Stop ${i}`,
@@ -81,8 +71,10 @@ export const en = {
     addStop: "Add a stop",
     continue: "Continue",
     nextHint: "Three quick questions next. Each has a typical answer ready.",
-    popular: "Or start from a popular trip",
-    popularTitle: (nightsLabel: string) => `${nightsLabel}, return`,
+    editHint: "Your other answers stay as they are.",
+    pickBoth: "Pick where you start and where you are going.",
+    roads: "Choose your road",
+    roadLine: (distance: string, time: string) => `${distance}, ${time}`,
     recent: "Your recent trips",
   },
 
@@ -90,6 +82,7 @@ export const en = {
     placeholder: "Search a city, town or place",
     suggestions: (label: string) => `${label} suggestions`,
     none: "No places found. Try another spelling.",
+    choose: "Choose a place from the list.",
   },
 
   questions: {
@@ -99,6 +92,7 @@ export const en = {
     skip: "Use typical answers",
     next: "Next question",
     show: "Show my estimate",
+    update: "Update estimate",
     who: {
       title: "How many people are going?",
       hint: "Count everyone, children too. The total is split between them.",
@@ -109,7 +103,9 @@ export const en = {
     },
     drive: {
       title: "How are you travelling?",
-      hint: "Pick the closest match, then set its fuel and average if you know them.",
+      hint: "Pick the closest match. You can adjust its fuel below.",
+      adjust: "Adjust fuel and hire",
+      adjustFuel: "Adjust fuel",
       vehicle: "Vehicle",
       whose: "Whose vehicle",
       own: "Our own",
@@ -162,19 +158,8 @@ export const en = {
     stay: (n: number) => `Adding food and hotel for ${n}`,
     done: ", done",
   },
-  error: { title: "We couldn't work out this trip", retry: "Try again", change: "Change the route" },
+  error: { title: "We couldn't work out this trip", retry: "Try again", change: "Change the route", badLinkTitle: "This link doesn't work", newTrip: "Plan a new trip" },
   og: { footer: "Estimate: fuel, tolls, hotel and food. Plan yours free." },
-  // Route pages (/en/trip/lahore-to-murree), for people searching "Lahore to Murree trip cost".
-  seo: {
-    title: (from: string, to: string) => `${from} to ${to} trip cost: fuel, tolls, hotel and food`,
-    heading: (from: string, to: string) => `${from} to ${to} trip cost`,
-    description: (from: string, to: string) =>
-      `What a road trip from ${from} to ${to} costs: fuel at the latest price, motorway and highway tolls, hotel and food, and each person's share.`,
-    intro: (from: string, to: string) =>
-      `Choose your car, how many are going and how many nights. The estimate counts fuel for the ${from} to ${to} drive at the latest OGRA price, names each toll on the way, adds hotel rooms and food, then splits the total per person.`,
-    fuelNow: (fuel: string, price: string, date: string) => `${fuel}: ${price} a litre, OGRA price from ${date}.`,
-    more: "Other popular trips",
-  },
   crash: { title: "Something went wrong on this page", body: "Try again, or reload the page." },
   errors: {
     from: "Choose where you are starting from.",
@@ -200,18 +185,18 @@ export const en = {
     tooMany: "Too many requests in a minute. Wait a moment and try again.",
     badRequest: "The request was not valid.",
     routing: "We couldn't reach the route service. Check your connection and try again.",
-    badLink: "This share link is incomplete or damaged. Plan the trip again from the start.",
+    badLink: "It is incomplete or damaged. Ask for it again, or plan the trip yourself.",
     fuelPrice: "Fuel prices are missing. Try again later.",
     placeNotFound: "That place could not be found.",
-    placesDown: "Place search isn't responding. Try again, or pick a city from the list.",
+    placesDown: "Place search isn't responding.",
     unknown: "Something went wrong. Try again.",
     network: "We couldn't reach the server. Check your connection and try again.",
   } satisfies Record<ErrorKey, string>,
 
   result: {
-    tripLine: (o: { isReturn: boolean; km: string; people: string; nights: string; vehicle: string }) =>
-      `${o.isReturn ? "Return" : "One way"}, ${o.km}, ${o.people}, ${o.nights.toLowerCase()}, ${o.vehicle.toLowerCase()}`,
     changeAnswers: "Change answers",
+    changeAnswer: (answer: string) => `Change: ${answer}`,
+    editRoute: "Edit route",
     chooseRoad: "Choose your road",
     route: "Route",
     eachWay: (time: string) => `${time} each way`,
@@ -246,7 +231,9 @@ export const en = {
     copied: "Link copied",
     saved: "Saved on this device. It will be on the home screen next time.",
     waysToSave: "Ways to save",
-    applyHint: "Tap one to apply it. Use Change answers at the top to switch back.",
+    applyHint: "Tap one to apply it. You can undo it.",
+    applied: (tip: string) => `Applied: ${tip}`,
+    undo: "Undo",
     fineTune: "Fine-tune",
     fineTuneSub: "Match your car and hotel. The total updates as you change them.",
     yourAverage: "Your car's fuel average",
@@ -285,12 +272,13 @@ export const en = {
     unverified: "estimate, not yet verified",
     add: "Add",
     plaza: (road: string) => `${road} toll plaza`,
+    near: (town: string) => `Near ${town}`,
     fullLength: "Full length",
     part: (km: number, of: number) => `${km} km of ${of} km`,
   },
   saving: {
-    share: "One more person sharing",
-    shareDetail: (each: string, now: string) => `${each} each instead of ${now}`,
+    share: "Lower cost each: add one person",
+    shareDetail: (each: string, now: string, total: string) => `${each} each instead of ${now}, group total ${total}`,
     route: (via: string) => `Go ${via}`,
     style: "Economy hotel and food",
     night: "One night fewer",
@@ -306,8 +294,10 @@ export const en = {
     summary: (distance: string, time: string) => `${distance} each way, ${time}`,
     aria: (route: string) => `Map of the route ${route}`,
     previewAria: (route: string) => `Preview map of the route ${route}`,
-    previewNote: "Preview map. Live Google map after the key is added.",
-    toll: "Toll",
+    previewNote: "A simple sketch, not the exact road.",
+    hint: "Click the map to add a stop. Drag a pin to move a place.",
+    finding: "Finding that place…",
+    full: (max: number) => `A trip can have up to ${max} stops.`,
   },
   sceneAria: "A toy car driving the route past toll gates and road signs for the trip's places",
 };

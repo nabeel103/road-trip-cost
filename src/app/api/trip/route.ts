@@ -4,6 +4,7 @@ import { parseTripInput, type ErrorKey } from "@/lib/input.ts";
 import { planTrip, tripStops, needsRouteTolls, MissingFuelPriceError } from "@/lib/trip.ts";
 import { getRoutes, RoutingError } from "@/lib/routing.ts";
 import { getRefData } from "@/lib/refdata.ts";
+import { placeHills } from "@/lib/elevation.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
 import type { LatLng } from "@/lib/tolls.ts";
 
@@ -22,9 +23,10 @@ export async function POST(request: Request) {
   if (!parsed.ok) return fail(400, ...parsed.errors);
 
   try {
-    const points: LatLng[] = tripStops(parsed.input).map((c) => [c.lat, c.lng]);
-    const [routes, ref] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData()]);
-    return Response.json(planTrip(parsed.input, routes, ref));
+    const places = tripStops(parsed.input);
+    const points: LatLng[] = places.map((c) => [c.lat, c.lng]);
+    const [routes, ref, hills] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData(), placeHills(places)]);
+    return Response.json(planTrip(parsed.input, routes, ref, hills));
   } catch (e) {
     console.error("trip failed", e);
     if (e instanceof RoutingError) return fail(502, "routing");

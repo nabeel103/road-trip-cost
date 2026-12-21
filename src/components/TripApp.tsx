@@ -2,24 +2,27 @@
 // Composes the journey: landing → questions → calculating → result (or error). State lives in useTrip.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import RoadScene from "./RoadScene";
+import { useRouteShape } from "./useRouteShape";
+import { LiveMap } from "./LiveMap";
+import { MAPS_KEY, useMapsBroken } from "./maps";
 import { Button, Icon, Notice } from "./ui";
 import { LandingExtras, LandingForm } from "./Landing";
-import { Intro } from "./Intro";
-import { Questions } from "./Questions";
+import { Questions, allAnswered } from "./Questions";
 import { Result } from "./Result";
 import { routeLabel } from "./format";
 import { useTrip, type Screen } from "./useTrip";
 import type { ErrorKey, TripInput } from "@/lib/input.ts";
 import { CurrencyProvider, useLocale, useT } from "@/i18n/I18n.tsx";
-import { currencyOf, sceneryOf } from "@/lib/data.ts";
+import { LIMITS, currencyOf, hasPlace, sceneryOf } from "@/lib/data.ts";
 import { LANGUAGE_NAMES, LOCALES } from "@/i18n/locales.ts";
 
-// How far through the journey the toy car is on each screen (0 = start, 1 = destination). null = drive freely.
+// How far through the journey the toy car is on each screen (0 = start, 1 = destination). null = not started.
+// Calculating stops just short of the destination sign, so it is in view.
 function sceneTarget(screen: Screen, step: number): number | null {
   if (screen === "questions") return 0.22 + step * 0.2;
-  return ({ intro: null, landing: null, calc: 0.88, result: 0.985, error: 0.5 } as const)[screen];
+  return ({ landing: null, calc: 0.95, result: 1, error: 0.5 } as const)[screen];
 }
 
 const CALC_STEP_MS = 450;
@@ -56,6 +59,15 @@ function Calculating({ trip }: { trip: TripInput }) {
 
 function TripError({ errors, retry, home }: { errors: ErrorKey[]; retry: () => void; home: () => void }) {
   const t = useT();
+  // A broken share link has nothing to retry, and which parts are broken is no help: only a new trip is.
+  if (errors.includes("badLink")) {
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <Notice tone="danger" title={t.error.badLinkTitle}>{t.errors.badLink}</Notice>
+        <Button onClick={home}>{t.error.newTrip}</Button>
+      </div>
+    );
+  }
   return (
     <div>
       <div className="w-full flex flex-col gap-4">
@@ -63,8 +75,7 @@ function TripError({ errors, retry, home }: { errors: ErrorKey[]; retry: () => v
           <ul className="m-0 ps-4">{errors.map((e) => <li key={e}>{t.errors[e] ?? t.errors.unknown}</li>)}</ul>
         </Notice>
         <div className="flex gap-2">
-          {/* A broken share link has nothing to retry: only planning again helps. */}
-          {!errors.includes("badLink") && <Button onClick={retry}>{t.error.retry}</Button>}
+          <Button onClick={retry}>{t.error.retry}</Button>
           <Button variant="secondary" onClick={home}>{t.error.change}</Button>
         </div>
       </div>
@@ -87,22 +98,46 @@ function LanguageSwitch() {
   );
 }
 
-// initial/title/children: a route page (app/[lang]/trip) opens on the planner with its route, names it in the
-// heading, and adds its own text above the footer.
-export default function TripApp({ initial, title, children }: { initial?: Partial<TripInput>; title?: string; children?: ReactNode }) {
-  const t = useTrip(initial);
+// A new screen starts at its top, with its heading focused, so nobody lands halfway down the next question and
+// screen readers read it out. Not on the first load.
+function useTopOfScreen(screen: Screen, step: number) {
+  const key = `${screen}:${step}`, last = useRef(key);
+  useEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    window.scrollTo(0, 0);
+    const heading = document.querySelector<HTMLElement>("main :is(h1, h2)");
+    if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+  }, [key]);
+}
+
+export default function TripApp() {
+  const t = useTrip();
+  useTopOfScreen(t.screen, t.step);
   const d = useT(), locale = useLocale();
   const landing = t.screen === "landing";
   // Every screen but the result: the road drives behind, the screen's content sits on the right.
   // The result has its own route map; the toy road would be a second picture of the same thing.
   const stage = t.screen !== "result";
+  // The scene follows the real route, and looks like where it ends (mountains when Google's elevation says so).
+  const shape = useRouteShape(t.trip);
+  const end = shape?.places.at(-1) ?? [t.trip.from].find(hasPlace);
+  const scenery = end ? sceneryOf(end, shape?.hills.at(-1) ?? false) : "temperate";
+  const road = shape?.options[t.pick] ?? shape?.options[0];
+  const sceneRoute = useMemo(() => (shape && road ? { line: road.line, at: road.at, names: shape.places.map((p) => p.name) } : null), [shape, road]);
+  const routes = useMemo(() => shape?.options.map((o) => o.line) ?? [], [shape]);
+  // The planner shows the real map once there is a trip to show (and a browser key for Google Maps); the toy
+  // road drives behind every other screen.
+  const mapsBroken = useMapsBroken();
+  const mapped = landing && !!MAPS_KEY && !mapsBroken && !!shape;
+  const edit = { add: t.addStop, move: t.movePlace, canAdd: t.trip.stops.filter(hasPlace).length < LIMITS.stops.max };
 
   return (
     // Money on every screen is in the currency of the trip's country.
     <CurrencyProvider currency={currencyOf(t.trip.country)}>
     <div className="min-h-screen flex flex-col">
       <header className="relative z-10 h-16 flex items-center px-4 sm:px-8 border-b border-line bg-raised">
-        <Link href={`/${locale}`} onClick={t.intro} className="font-display text-xl font-bold text-ink no-underline">{d.appName}</Link>
+        <Link href={`/${locale}`} onClick={t.top} className="font-display text-xl font-bold text-ink no-underline">{d.appName}</Link>
         <LanguageSwitch />
       </header>
 
@@ -110,17 +145,25 @@ export default function TripApp({ initial, title, children }: { initial?: Partia
         <section className="relative isolate flex flex-1 min-h-[640px] overflow-hidden">
           {/* Pinned to the window, not the page: adding a stop or changing screen changes the page's height,
               and resizing the 3D picture would blank it for a frame and zoom it (a flicker). */}
-          <div className="fixed inset-0 -z-10">
-            <RoadScene target={sceneTarget(t.screen, t.step)} wide vehicle={t.trip.vehicle} scenery={sceneryOf(t.trip.to)}
-              places={[t.trip.from, ...t.trip.stops, t.trip.to].map((p) => p.name)} />
-          </div>
-          {/* Keeps the content readable over the moving road: from the right on wide screens, from the bottom on phones. */}
-          <div className="fixed inset-0 -z-10 bg-gradient-to-t from-surface from-45% via-surface/85 to-surface/0 lg:bg-gradient-to-l lg:rtl:bg-gradient-to-r lg:from-surface/95 lg:from-40% lg:via-surface/70 lg:via-50% lg:to-surface/0 lg:to-62%" />
-          <main className="mx-auto flex w-full max-w-[1180px] flex-1 justify-end p-4 pt-48 sm:p-8 sm:pt-56 lg:pt-8">
-            <div key={t.screen} className="flex w-full max-w-[540px] flex-col justify-end gap-8 lg:justify-center">
-              {t.screen === "intro" && <Intro begin={t.begin} />}
-              {landing && <LandingForm trip={t.trip} update={t.update} start={() => t.start()} startPopular={t.start} title={title} />}
-              {t.screen === "questions" && <Questions step={t.step} trip={t.trip} update={t.update} next={t.next} back={t.back} skip={t.calculate} />}
+          {mapped && shape ? (
+            // Beside the form on wide screens (up to the form's edge), above it on phones.
+            <div className="fixed inset-x-0 top-16 -z-10 h-44 sm:h-52 lg:bottom-0 lg:h-auto lg:end-[max(588px,calc(50%-10px))]">
+              <LiveMap places={shape.places} routes={routes} pick={t.pick} onPick={t.setPick} edit={edit} label={routeLabel(d, t.trip)} />
+            </div>
+          ) : (
+            <>
+              <div className="fixed inset-0 -z-10">
+                <RoadScene target={sceneTarget(t.screen, t.step)} wide vehicle={t.trip.vehicle} scenery={scenery} route={sceneRoute} />
+              </div>
+              {/* Keeps the content readable over the moving road: from the right on wide screens, from the bottom on phones. */}
+              <div className="fixed inset-0 -z-10 bg-gradient-to-t from-surface from-45% via-surface/85 to-surface/0 lg:bg-gradient-to-l lg:rtl:bg-gradient-to-r lg:from-surface/95 lg:from-40% lg:via-surface/70 lg:via-50% lg:to-surface/0 lg:to-62%" />
+            </>
+          )}
+          {/* Clicks pass through the empty part of the page to the map behind; only the content takes them. */}
+          <main className="pointer-events-none mx-auto flex w-full max-w-[1180px] flex-1 justify-end p-4 pt-48 sm:p-8 sm:pt-56 lg:pt-8">
+            <div key={t.screen} className="flex w-full max-w-[540px] flex-col justify-end gap-8 lg:justify-center [&>*]:pointer-events-auto">
+              {landing && <LandingForm trip={t.trip} update={t.update} start={() => t.start(t.editing && allAnswered(t.trip))} editing={t.editing && allAnswered(t.trip)} roads={shape?.options ?? []} pick={t.pick} setPick={t.setPick} />}
+              {t.screen === "questions" && <Questions step={t.step} trip={t.trip} update={t.update} next={t.next} back={t.back} skip={t.calculate} editing={t.editing} />}
               {t.screen === "calc" && <Calculating trip={t.trip} />}
               {t.screen === "error" && <TripError errors={t.errors} retry={t.calculate} home={t.home} />}
               {landing && <LandingExtras />}
@@ -131,11 +174,10 @@ export default function TripApp({ initial, title, children }: { initial?: Partia
 
       {t.screen === "result" && t.plan && t.option && (
         <main className="w-full max-w-[1180px] mx-auto p-4 sm:p-8 flex flex-1">
-          <Result plan={t.plan} option={t.option} pick={t.pick} setPick={t.setPick} trip={t.trip} edit={t.edit} editAnswers={t.editAnswers} />
+          <Result plan={t.plan} option={t.option} pick={t.pick} setPick={t.setPick} trip={t.trip} edit={t.edit} editRoute={t.editRoute} editAnswer={t.editAnswer} />
         </main>
       )}
 
-      {children}
       <footer className="relative bg-surface border-t border-line px-4 sm:px-8 py-4 text-xs text-muted">
         {d.footer.before}<a href="https://www.openstreetmap.org/copyright" className="underline" target="_blank" rel="noopener">{d.footer.osm}</a>{d.footer.after}
       </footer>
