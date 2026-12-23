@@ -51,11 +51,12 @@ export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInp
 
 // Where a figure comes from. A price the traveller typed needs none (its badge says "Your input").
 export function costSource(t: Dict, line: CostLine, r: TripResult, localTolls: boolean, tollsKnown: boolean) {
-  if (line.category === "fuel") return r.fuel && line.trust !== "yours" ? `${r.fuel.source}, ${dateLabel(t, r.fuel.effectiveFrom)}` : undefined;
+  if (line.category === "fuel") return r.fuel && line.trust !== "yours" ? `${named(t, r.fuel.source)}${t.listSep}${dateLabel(t, r.fuel.effectiveFrom)}` : undefined;
   if (line.category === "toll" && (line.amount || tollsKnown)) return localTolls ? t.cost.tollSource : t.cost.tollSourceRoute;
 }
 
-const named = (t: Dict, name: string) => t.tollNames[name] ?? name;
+// Names that come with the data (roads, plazas, price sources), in the page's language.
+export const named = (t: Dict, name: string) => t.dataNames[name] ?? name;
 // "Near X": a plaza OpenStreetMap has no name for, called by its nearest town (scripts/name-plazas.mjs).
 export const tollName = (t: Dict, item: TollItem) =>
   item.kind === "route" ? t.cost.routeToll : item.name.startsWith("Near ") ? t.cost.near(named(t, item.name.slice(5))) : named(t, item.name);

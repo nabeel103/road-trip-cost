@@ -12,12 +12,19 @@ const JULY_2026 = "https://www.pakwheels.com/blog/nha-revised-motorway-toll-rate
 const motorway = (ref: string, name: string, lengthKm: number, car: number, verified: boolean, wagon?: number): TollRoad => ({
   ref, name, lengthKm, fares: { car, ...(wagon && { wagon }) }, verifiedOn: verified ? "2026-07-10" : null, sourceUrl: JULY_2026,
 });
+export const PLAZA_FARE_URL = JULY_2026;
+export const MOTORWAY_LENGTHS_URL = "https://en.wikipedia.org/wiki/Motorways_of_Pakistan";
+// Plazas with a rate of their own. Phulgran is the Murree Expressway's (E-75): NHA's notification, seen by Geo
+// Fact Check, has cars and wagons at Rs 300 each way; PakWheels lists the same figure.
+const PLAZA_FARES: Record<string, Pick<RefData["plazas"][number], "fares" | "verifiedOn" | "sourceUrl"> | undefined> = {
+  "osm-2420346778": { fares: { car: 300, wagon: 300 }, verifiedOn: "2026-07-10", sourceUrl: "https://www.geo.tv/latest/677462-fact-check-no-new-tax-imposed-on-entry-to-murree" },
+};
 const BARRIER_CAR_FARE = 100; // national highway barrier plaza, July 2026 (reported, not yet per-plaza verified)
 
 const SEED: RefData = {
   fuel: [
-    { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA (as reported)", sourceUrl: "https://www.brecorder.com/news/40453195" },
-    { fuel: "diesel", price: 341, effectiveFrom: "2026-12-08", source: "OGRA (as reported)", sourceUrl: "https://pkrevenue.com/petrol-price-pakistan-december-8-2026/" },
+    { fuel: "petrol", price: 303, effectiveFrom: "2026-12-24", source: "OGRA (as reported)", sourceUrl: "https://www.dawn.com/news/2053268/govt-raises-petrol-diesel-prices-by-re1-per-litre" },
+    { fuel: "diesel", price: 314, effectiveFrom: "2026-12-24", source: "OGRA (as reported)", sourceUrl: "https://www.dawn.com/news/2053268/govt-raises-petrol-diesel-prices-by-re1-per-litre" },
   ],
   roads: [
     { ...motorway("M-2", "M-2 Lahore–Islamabad Motorway", 359, 1430, true, 2390), sourceUrl: "https://www.dawn.com/news/2013174" }, // Dawn + PakWheels
@@ -26,9 +33,12 @@ const SEED: RefData = {
     motorway("M-4", "M-4 Pindi Bhattian–Multan Motorway", 309, 1350, true),
     motorway("M-5", "M-5 Multan–Sukkur Motorway", 392, 1500, true),
     motorway("M-14", "M-14 Hakla–D.I. Khan Motorway", 285, 800, false),
+    // The Hazara Motorway: maps call it M-15, the toll reports still E-35. Their rate is for Hasan Abdal–Mansehra,
+    // about 100 km; none is reported for Mansehra–Thakot, so it stays an estimate.
+    motorway("M-15", "M-15 Hasan Abdal–Mansehra (Hazara Motorway)", 100, 400, false),
   ],
   // Barrier plaza locations from OpenStreetMap (scripts/sync-osm-plazas.mjs), standard rate, estimates.
-  plazas: plazaSeed.map((p) => ({ ...p, axisDeg: p.axisDeg ?? null, headingDeg: null, fares: { car: BARRIER_CAR_FARE }, verifiedOn: null, sourceUrl: `https://www.openstreetmap.org/node/${p.id.slice(4)}` })),
+  plazas: plazaSeed.map((p) => ({ ...p, axisDeg: p.axisDeg ?? null, headingDeg: null, fares: { car: BARRIER_CAR_FARE }, verifiedOn: null, sourceUrl: `https://www.openstreetmap.org/node/${p.id.slice(4)}`, ...PLAZA_FARES[p.id] })),
 };
 
 type FuelRow = { fuel_type: FuelType; price_per_l: number | string; effective_from: string; source: string; source_url: string };

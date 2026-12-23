@@ -179,7 +179,8 @@ export default function TripApp() {
       )}
 
       <footer className="relative bg-surface border-t border-line px-4 sm:px-8 py-4 text-xs text-muted">
-        {d.footer.before}<a href="https://www.openstreetmap.org/copyright" className="underline" target="_blank" rel="noopener">{d.footer.osm}</a>{d.footer.after}
+        {d.footer.before}<a href="https://www.openstreetmap.org/copyright" className="underline" target="_blank" rel="noopener">{d.footer.osm}</a>{d.footer.after}{" "}
+        <a href={`/${locale}/sources`} target="_blank" className="inline-flex min-h-11 items-center font-semibold text-brand underline">{d.sources.link}</a>
       </footer>
     </div>
     </CurrencyProvider>

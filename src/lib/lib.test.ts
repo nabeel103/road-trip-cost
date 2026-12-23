@@ -507,7 +507,7 @@ test("vehicles: the traveller's own, on a fuel we hold no price for, is priced w
 test("toll names: the data is in English, and Urdu names every plaza", () => {
   for (const { name } of plazaSeed) {
     assert.ok(!/\p{Script=Arabic}/u.test(name), name);
-    assert.ok(ur.tollNames[name.replace(/^Near /, "")], `no Urdu name for ${name}`);
+    assert.ok(ur.dataNames[name.replace(/^Near /, "")], `no Urdu name for ${name}`);
   }
 });
 

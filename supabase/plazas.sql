@@ -25,7 +25,7 @@ insert into toll_plazas (id, name, road, lat, lng, heading_deg, axis_deg, car_fa
   ('osm-2416132207', 'Near Ferozewala', 'N-5', 31.69163375, 74.27493670000001, null, 170, 100, null, null, 'https://www.openstreetmap.org/node/2416132207', true),
   ('osm-2418382066', 'Sangjani', 'N-5', 33.66852635, 72.86944532500002, null, 101, 100, null, null, 'https://www.openstreetmap.org/node/2418382066', true),
   ('osm-2418466044', 'Iqbal Shaheed', 'N-5', 33.896903300000005, 72.26538905000001, null, 99, 100, null, null, 'https://www.openstreetmap.org/node/2418466044', true),
-  ('osm-2420346778', 'Phulgran', 'N-75', 33.7801394125, 73.25859982499999, null, 58, 100, null, null, 'https://www.openstreetmap.org/node/2420346778', true),
+  ('osm-2420346778', 'Phulgran', 'N-75', 33.7801394125, 73.25859982499999, null, 58, 300, 300, '2026-07-10', 'https://www.geo.tv/latest/677462-fact-check-no-new-tax-imposed-on-entry-to-murree', true),
   ('osm-2434592679', 'Near Sehjowal, Pattoki', 'N-5', 30.971921000000002, 73.7729708, null, 56, 100, null, null, 'https://www.openstreetmap.org/node/2434592679', true),
   ('osm-3080127029', 'Jhelum', 'N-5', 32.9103946, 73.72744263749999, null, 132, 100, null, null, 'https://www.openstreetmap.org/node/3080127029', true),
   ('osm-4294644793', 'Toll Plaza Chock Manda', 'N-135', 30.6136245, 71.2418009, null, 179, 100, null, null, 'https://www.openstreetmap.org/node/4294644793', true),

@@ -44,6 +44,13 @@ const checks = {
     else assert.deepEqual([res.status, data], [502, { error: "placesDown" }]);
   },
   "fuel prices load": async () => assert.ok((await (await fetch(`${BASE}/api/fuel`)).json()).fuel.length >= 2),
+  "sources page shows the fuel price the app uses, with its link": async () => {
+    const { fuel: [petrol] } = await (await fetch(`${BASE}/api/fuel`)).json();
+    for (const l of ["en", "ur"]) {
+      const html = await (await fetch(`${BASE}/${l}/sources`)).text();
+      assert.ok(html.includes(String(petrol.price)) && html.includes(petrol.sourceUrl), l);
+    }
+  },
   "sitemap lists both languages": async () => {
     const xml = await (await fetch(`${BASE}/sitemap.xml`)).text();
     for (const l of ["en", "ur"]) assert.match(xml, new RegExp(`<loc>[^<]+/${l}</loc>`));

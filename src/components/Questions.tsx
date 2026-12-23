@@ -9,7 +9,7 @@ import type { TripInput } from "@/lib/input.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { Button, Chip, Icon, NumberField, Slider, Stepper, radioKeys } from "./ui";
 import { VehiclePicture } from "./VehiclePicture";
-import { dateLabel, mileageHint } from "./format";
+import { dateLabel, mileageHint, named } from "./format";
 import { QUESTIONS } from "./useTrip";
 
 type Update = (p: Partial<TripInput>) => void;
@@ -145,7 +145,7 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
       {chosen && (
         <p className="text-sm text-muted m-0">
           {per100Before}<span className="font-semibold text-ink tabular">{t.rs((100 / trip.mileage) * chosen.price)}</span>{per100After}
-          {chosen.source && <>{" "}{q.priceFrom(chosen.source, dateLabel(t, chosen.effectiveFrom))}</>}
+          {chosen.source && <>{" "}{q.priceFrom(named(t, chosen.source), dateLabel(t, chosen.effectiveFrom))}</>}
         </p>
       )}
     </div>

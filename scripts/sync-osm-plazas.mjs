@@ -57,7 +57,7 @@ for (const b of booths) {
   const ref = way ? refOf(way.tags) : null;
   if (!ref) { skipped.noRef++; continue; }
   if (!ref.startsWith("N-")) { skipped.motorway++; continue; }
-  // English names only: the app translates them (tollNames in src/i18n). One with none is named by name-plazas.mjs.
+  // English names only: the app translates them (dataNames in src/i18n). One with none is named by name-plazas.mjs.
   const name = [b.tags["name:en"], b.tags.name].find((n) => n && !/\p{Script=Arabic}/u.test(n)) ?? `${ref} toll plaza`;
   rows.push({ id: `osm-${b.id}`, name, road: ref, lat: b.lat, lng: b.lon, axisDeg: axisAt(way, b.id) });
 }
@@ -98,7 +98,9 @@ const sql = [
   rows.map((r) =>
     `  (${q(r.id)}, ${q(r.name)}, ${q(r.road)}, ${r.lat}, ${r.lng}, null, ${r.axisDeg ?? "null"}, ${CAR_FARE}, ${WAGON_FARE ?? "null"}, null, ${q(`https://www.openstreetmap.org/node/${r.id.slice(4)}`)}, true)`,
   ).join(",\n"),
+  // Phulgran (Murree Expressway) has its own rate; keep in step with PLAZA_FARES in src/lib/refdata.ts.
   "on conflict (id) do update set name = excluded.name, road = excluded.road, lat = excluded.lat, lng = excluded.lng, axis_deg = excluded.axis_deg;",
+  "update toll_plazas set car_fare = 300, wagon_fare = 300, verified_on = '2026-07-10', source_url = 'https://www.geo.tv/latest/677462-fact-check-no-new-tax-imposed-on-entry-to-murree' where id = 'osm-2420346778';",
 ].join("\n");
 
 await writeFile(new URL("../supabase/plazas.sql", import.meta.url), sql + "\n");
