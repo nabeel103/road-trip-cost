@@ -10,6 +10,8 @@ const CACHE_TTL_SEC = 7 * 24 * 3600; // roads rarely change; a week keeps routin
 const MAX_OPTIONS = 3; // Google gives at most 3 (and none with stops); the motorway option may take the last place
 
 export class RoutingError extends Error {}
+// The service answered: there is no road between these places (a sea in between, say). Trying again will not help.
+export class NoRouteError extends RoutingError {}
 
 // Points in order, [lat, lng]. Returns up to MAX_OPTIONS route options (alternatives exist only for a plain A-to-B trip).
 // Provider: Google Routes when GOOGLE_MAPS_API_KEY is set, else OpenRouteService (ORS_API_KEY),
@@ -31,7 +33,7 @@ export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[
   try {
     routes = tolls ? await fetchRoutes(points) : await withMotorwayOption(points, await fetchRoutes(points), fetchRoutes);
   } catch (e) {
-    throw new RoutingError(e instanceof Error ? e.message : String(e));
+    throw e instanceof RoutingError ? e : new RoutingError(e instanceof Error ? e.message : String(e));
   }
   // How much of each road climbs, for the hill fuel extra (never fails: 0 without elevation data).
   routes = await Promise.all(routes.map(async (r) => ({ ...r, hillShare: await hillShare(r.line, r.km) })));
@@ -69,8 +71,9 @@ async function viaOsrm(points: LatLng[]): Promise<Route[]> {
   const coords = points.map(([lat, lng]) => `${lng},${lat}`).join(";");
   const alt = points.length === 2 ? "&alternatives=true" : "";
   const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson&steps=true${alt}`, { signal: AbortSignal.timeout(15000) });
+  const data = await res.json().catch(() => ({}));
+  if (data.code === "NoRoute") throw new NoRouteError("OSRM: no route"); // sent with HTTP 400
   if (!res.ok) throw new Error(`OSRM ${res.status}`);
-  const data = await res.json();
   if (data.code !== "Ok" || !data.routes?.length) throw new Error(`OSRM: ${data.code}`);
   type Step = { ref?: string; name?: string; distance: number; geometry: { coordinates: unknown[] } };
   return data.routes.slice(0, MAX_OPTIONS).map((r: { distance: number; duration: number; geometry: { coordinates: [number, number][] }; legs: { steps: Step[] }[] }) => {
@@ -94,9 +97,10 @@ async function viaOrs(points: LatLng[], key: string): Promise<Route[]> {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
   });
+  if (res.status === 404) throw new NoRouteError("ORS: no route"); // also a place too far from any road
   if (!res.ok) throw new Error(`ORS ${res.status}`);
   const features = (await res.json()).features ?? [];
-  if (!features.length) throw new Error("ORS: no route");
+  if (!features.length) throw new NoRouteError("ORS: no route");
   return features.slice(0, MAX_OPTIONS).map((f: { geometry: { coordinates: [number, number][] }; properties: { summary: { distance: number; duration: number }; segments: { steps: { name?: string; distance: number; way_points: [number, number] }[] }[] } }) => ({
     km: f.properties.summary.distance / 1000,
     minutes: f.properties.summary.duration / 60,
@@ -154,7 +158,7 @@ async function viaGoogle(points: LatLng[], key: string, tolls: boolean): Promise
   });
   if (!res.ok) throw new Error(`Google Routes ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const routes: GoogleRoute[] = (await res.json()).routes ?? [];
-  if (!routes.length) throw new Error("Google Routes: no route");
+  if (!routes.length) throw new NoRouteError("Google Routes: no route");
   return routes.slice(0, MAX_OPTIONS).map((r) => ({
     km: r.distanceMeters / 1000,
     minutes: parseInt(r.duration, 10) / 60,

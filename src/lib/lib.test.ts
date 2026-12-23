@@ -5,7 +5,9 @@ import { computeTrip, repriceTrip } from "./cost.ts";
 import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
 import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
 import { roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
-import { bestMotorwayVia, googleToll, withMotorwayOption } from "./routing.ts";
+import { NoRouteError, RoutingError, bestMotorwayVia, getRoutes, googleToll, withMotorwayOption } from "./routing.ts";
+import plazaSeed from "./plazas.seed.json" with { type: "json" };
+import { ur } from "../i18n/ur.ts";
 import { withCurrency } from "../i18n/locales.ts";
 import { incr, getJSON, setJSON } from "./store.ts";
 import { decodePolyline, encodePolyline, resampleLine } from "./polyline.ts";
@@ -500,4 +502,25 @@ test("vehicles: the traveller's own, on a fuel we hold no price for, is priced w
   assert.deepEqual([fuel.amount, fuel.trust], [6000, "yours"]); // 600 km both ways / 6 km per kWh x Rs 60
   const noPrice = parseTripInput({ ...own, fuelPrice: null });
   assert.ok(!noPrice.ok && noPrice.errors.includes("fuelPriceIn"));
+});
+
+test("toll names: the data is in English, and Urdu names every plaza", () => {
+  for (const { name } of plazaSeed) {
+    assert.ok(!/\p{Script=Arabic}/u.test(name), name);
+    assert.ok(ur.tollNames[name.replace(/^Near /, "")], `no Urdu name for ${name}`);
+  }
+});
+
+test("getRoutes: no road between the places is told apart from a service that fails", async () => {
+  const realFetch = globalThis.fetch, realKey = process.env.GOOGLE_MAPS_API_KEY;
+  process.env.GOOGLE_MAPS_API_KEY = "test";
+  try {
+    globalThis.fetch = async () => Response.json({}); // what Google sends for Lahore to New York
+    await assert.rejects(getRoutes([[31.52, 74.35], [40.71, -74]], true), NoRouteError);
+    globalThis.fetch = async () => new Response("busy", { status: 503 });
+    await assert.rejects(getRoutes([[31.52, 74.35], [40.71, -74]], true), (e) => e instanceof RoutingError && !(e instanceof NoRouteError));
+  } finally {
+    globalThis.fetch = realFetch;
+    if (realKey === undefined) delete process.env.GOOGLE_MAPS_API_KEY; else process.env.GOOGLE_MAPS_API_KEY = realKey;
+  }
 });

@@ -57,7 +57,8 @@ for (const b of booths) {
   const ref = way ? refOf(way.tags) : null;
   if (!ref) { skipped.noRef++; continue; }
   if (!ref.startsWith("N-")) { skipped.motorway++; continue; }
-  const name = b.tags.name ?? b.tags["name:en"] ?? `${ref} toll plaza`;
+  // English names only: the app translates them (tollNames in src/i18n). One with none is named by name-plazas.mjs.
+  const name = [b.tags["name:en"], b.tags.name].find((n) => n && !/\p{Script=Arabic}/u.test(n)) ?? `${ref} toll plaza`;
   rows.push({ id: `osm-${b.id}`, name, road: ref, lat: b.lat, lng: b.lon, axisDeg: axisAt(way, b.id) });
 }
 

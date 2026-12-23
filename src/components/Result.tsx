@@ -254,7 +254,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
           <BreakdownBar lines={result.lines} />
           <div className="rounded-2xl bg-raised border border-line px-4">
             {lines.map((l) => (
-              <CostRow key={l.category} line={l} label={costLabel(t, l, trip)} detail={costDetail(t, l, result, trip, tollNames)} source={costSource(t, l, result, local)} />
+              <CostRow key={l.category} line={l} label={costLabel(t, l, trip)} detail={costDetail(t, l, result, trip, tollNames, !tollsIncomplete(tolls))} source={costSource(t, l, result, local, !tollsIncomplete(tolls))} />
             ))}
           </div>
           <Button variant="quiet" icon={showAll ? "back" : "down"} className="self-start" onClick={() => setShowAll(!showAll)}>

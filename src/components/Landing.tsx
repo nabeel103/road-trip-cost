@@ -1,5 +1,5 @@
 "use client";
-import { LIMITS, NO_PLACE, hasPlace, type Place } from "@/lib/data.ts";
+import { LIMITS, NO_PLACE, hasLocalData, hasPlace, type Place } from "@/lib/data.ts";
 import { fromQuery, parseTripInput, type TripInput } from "@/lib/input.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { Button, Icon, radioKeys } from "./ui";
@@ -64,7 +64,7 @@ export function LandingForm({ trip, update, start, roads, pick, setPick, editing
         )}
         {ready && <Roads options={roads} pick={pick} setPick={setPick} />}
         <Button type="submit" size="lg" block disabled={!ready}>{editing ? t.questions.update : t.landing.continue}</Button>
-        <span className="text-xs text-muted">{!ready ? t.landing.pickBoth : editing ? t.landing.editHint : t.landing.nextHint}</span>
+        <span className="text-xs text-muted">{!ready ? t.landing.pickBoth : editing ? t.landing.editHint : hasLocalData(trip.country) ? t.landing.nextHint : t.landing.nextHintOwn}</span>
       </form>
     </div>
   );

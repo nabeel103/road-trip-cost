@@ -37,10 +37,10 @@ export function savingText(t: Dict, s: Saving): { title: string; detail: string 
 
 export const costLabel = (t: Dict, line: CostLine, trip: TripInput) => (line.category === "fuel" ? t.fuels[trip.fuel] : t.categories[line.category]);
 
-export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInput, tollNames: string[]): string {
+export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInput, tollNames: string[], tollsKnown: boolean): string {
   switch (line.category) {
     case "fuel": return t.cost.fuel(t.km(r.km), t.litres(Math.round(r.litres), unitOf(trip.fuel)), t.rs(r.fuelPrice), r.fuelFactor > 1 ? Math.round((r.fuelFactor - 1) * 100) : 0);
-    case "toll": return tollNames.length ? [...new Set(tollNames)].join(t.listSep) : t.cost.noTolls;
+    case "toll": return tollNames.length ? [...new Set(tollNames)].join(t.listSep) : tollsKnown ? t.cost.noTolls : t.cost.unknownTolls;
     case "food": return t.cost.food(t.people(trip.travellers), t.days(r.days), t.rs(r.rates.foodPerPersonDay));
     case "stay": return trip.nights ? t.cost.stay(t.nights(trip.nights), t.rooms(r.rooms), t.rs(r.rates.roomPerNight)) + (r.peakSeason ? t.cost.peak : "") : t.cost.dayTrip;
     case "hire": return t.cost.hire(t.days(r.days), t.rs(r.rates.hirePerDay), trip.nights ? t.rs(DRIVER_PER_NIGHT) : null);
@@ -50,14 +50,15 @@ export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInp
 }
 
 // Where a figure comes from. A price the traveller typed needs none (its badge says "Your input").
-export function costSource(t: Dict, line: CostLine, r: TripResult, localTolls: boolean) {
+export function costSource(t: Dict, line: CostLine, r: TripResult, localTolls: boolean, tollsKnown: boolean) {
   if (line.category === "fuel") return r.fuel && line.trust !== "yours" ? `${r.fuel.source}, ${dateLabel(t, r.fuel.effectiveFrom)}` : undefined;
-  if (line.category === "toll") return localTolls ? t.cost.tollSource : t.cost.tollSourceRoute;
+  if (line.category === "toll" && (line.amount || tollsKnown)) return localTolls ? t.cost.tollSource : t.cost.tollSourceRoute;
 }
 
+const named = (t: Dict, name: string) => t.tollNames[name] ?? name;
 // "Near X": a plaza OpenStreetMap has no name for, called by its nearest town (scripts/name-plazas.mjs).
 export const tollName = (t: Dict, item: TollItem) =>
-  item.kind === "route" ? t.cost.routeToll : item.name.startsWith("Near ") ? t.cost.near(item.name.slice(5)) : item.name;
+  item.kind === "route" ? t.cost.routeToll : item.name.startsWith("Near ") ? t.cost.near(named(t, item.name.slice(5))) : named(t, item.name);
 
 // What the toll covers, then how sure we are of its rate (data honesty: every toll figure shows its date).
 export function tollDetail(t: Dict, item: TollItem): string {

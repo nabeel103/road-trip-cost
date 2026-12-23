@@ -35,7 +35,7 @@ export type InputError =
   | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "style" | "roomRate" | "extra" | "hire" | "month"
   | "country" | "food" | "fuelPriceIn";
 // Everything the API routes (and the browser, for "network") can report.
-export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "fuelPrice" | "badLink" | "placeNotFound" | "placesDown" | "unknown" | "network";
+export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "noRoute" | "fuelPrice" | "badLink" | "placeNotFound" | "placesDown" | "unknown" | "network";
 
 const MAX_NAME = 100;
 const cleanText = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);

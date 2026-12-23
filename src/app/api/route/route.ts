@@ -6,7 +6,7 @@
 import { parsePlace, type ErrorKey } from "@/lib/input.ts";
 import { LIMITS, hasLocalData } from "@/lib/data.ts";
 import { roadOf, routeShape } from "@/lib/trip.ts";
-import { getRoutes, RoutingError } from "@/lib/routing.ts";
+import { getRoutes, NoRouteError, RoutingError } from "@/lib/routing.ts";
 import { placeHills } from "@/lib/elevation.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
 import type { LatLng } from "@/lib/tolls.ts";
@@ -33,6 +33,7 @@ export async function POST(request: Request) {
     const options = routes.map((r) => ({ ...routeShape(r.line, valid), km: Math.round(r.km), minutes: Math.round(r.minutes), road: roadOf(r) }));
     return Response.json({ options, hills });
   } catch (e) {
+    if (e instanceof NoRouteError) return fail(422, "noRoute");
     console.error("route shape failed", e);
     return fail(e instanceof RoutingError ? 502 : 500, e instanceof RoutingError ? "routing" : "unknown");
   }

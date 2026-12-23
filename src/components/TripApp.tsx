@@ -75,7 +75,7 @@ function TripError({ errors, retry, home }: { errors: ErrorKey[]; retry: () => v
           <ul className="m-0 ps-4">{errors.map((e) => <li key={e}>{t.errors[e] ?? t.errors.unknown}</li>)}</ul>
         </Notice>
         <div className="flex gap-2">
-          <Button onClick={retry}>{t.error.retry}</Button>
+          {!errors.includes("noRoute") && <Button onClick={retry}>{t.error.retry}</Button>}
           <Button variant="secondary" onClick={home}>{t.error.change}</Button>
         </div>
       </div>
@@ -156,7 +156,7 @@ export default function TripApp() {
                 <RoadScene target={sceneTarget(t.screen, t.step)} wide vehicle={t.trip.vehicle} scenery={scenery} route={sceneRoute} />
               </div>
               {/* Keeps the content readable over the moving road: from the right on wide screens, from the bottom on phones. */}
-              <div className="fixed inset-0 -z-10 bg-gradient-to-t from-surface from-45% via-surface/85 to-surface/0 lg:bg-gradient-to-l lg:rtl:bg-gradient-to-r lg:from-surface/95 lg:from-40% lg:via-surface/70 lg:via-50% lg:to-surface/0 lg:to-62%" />
+              <div className="fixed inset-0 -z-10 bg-gradient-to-t from-surface from-45% via-surface/90 via-72% to-surface/0 lg:bg-gradient-to-l lg:rtl:bg-gradient-to-r lg:from-surface/95 lg:from-40% lg:via-surface/70 lg:via-50% lg:to-surface/0 lg:to-62%" />
             </>
           )}
           {/* Clicks pass through the empty part of the page to the map behind; only the content takes them. */}

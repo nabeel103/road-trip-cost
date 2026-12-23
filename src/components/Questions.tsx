@@ -241,7 +241,7 @@ function TheStay({ trip, update }: { trip: TripInput; update: Update }) {
     <section className="flex flex-col gap-4">
       <Heading title={q.title} hint={q.hint} />
       <div className="rounded-2xl bg-raised border border-line px-4 divide-y divide-line">
-        <Stepper label={q.nights} sub={staying ? q.foodDays(t.days(trip.nights + 1)) : q.dayTrip} value={trip.nights}
+        <Stepper label={q.nights} sub={staying ? q.foodDays(t.days(trip.nights + 1), local) : q.dayTrip} value={trip.nights}
           min={LIMITS.nights.min} max={LIMITS.nights.max} onChange={(n) => update({ nights: n })} />
         {staying && (
           <Stepper label={q.rooms} sub={rooms === suggested ? q.suggested(t.people(trip.travellers)) : q.wouldSuggest(suggested)}

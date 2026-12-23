@@ -4,7 +4,7 @@
 insert into toll_plazas (id, name, road, lat, lng, heading_deg, axis_deg, car_fare, wagon_fare, verified_on, source_url, active) values
   ('osm-60470152', 'Harro', 'N-5', 33.8245639, 72.52581955, null, 84, 100, null, null, 'https://www.openstreetmap.org/node/60470152', true),
   ('osm-60897572', 'Near Gopi Rai, Kamoke', 'N-5', 32.01220175, 74.21535975, null, 171, 100, null, null, 'https://www.openstreetmap.org/node/60897572', true),
-  ('osm-96043720', 'طالب والا ٹول پلازہ', 'N-60', 31.94226313333333, 73.1603015, null, 108, 100, null, null, 'https://www.openstreetmap.org/node/96043720', true),
+  ('osm-96043720', 'Talib Wala Toll Plaza', 'N-60', 31.94226313333333, 73.1603015, null, 108, 100, null, null, 'https://www.openstreetmap.org/node/96043720', true),
   ('osm-251219362', 'Near Goth Machhi, Sobho Dero', 'N-5', 27.2631573, 68.49094640000001, null, 40, 100, null, null, 'https://www.openstreetmap.org/node/251219362', true),
   ('osm-252236734', 'Petaro Toll Plaza', 'N-55', 25.5391728, 68.2876211, null, 35, 100, null, null, 'https://www.openstreetmap.org/node/252236734', true),
   ('osm-298749535', 'Khunjerab NP entrance fee', 'N-35', 36.8627045, 74.9990986, null, 48, 100, null, null, 'https://www.openstreetmap.org/node/298749535', true),

@@ -78,6 +78,7 @@ export const en = {
     addStop: "Add a stop",
     continue: "Continue",
     nextHint: "Three quick questions next. Each has a typical answer ready.",
+    nextHintOwn: "Three quick questions next. Have your fuel, hotel and food prices ready.",
     editHint: "Your other answers stay as they are.",
     pickBoth: "Pick where you start and where you are going.",
     roads: "Choose your road",
@@ -143,7 +144,7 @@ export const en = {
       month: "When are you going?",
       monthHint: "Hill hotels cost more in summer, and some mountain passes close in winter.",
       monthUnsure: "Not sure yet",
-      foodDays: (days: string) => `${days} of food and parking`,
+      foodDays: (days: string, parking: boolean) => `${days} of food${parking ? " and parking" : ""}`,
       dayTrip: "Day trip, no hotel",
       rooms: "Hotel rooms",
       suggested: (people: string) => `Suggested for ${people}`,
@@ -195,7 +196,8 @@ export const en = {
     month: "Choose a month, or leave it as not sure.",
     tooMany: "Too many requests in a minute. Wait a moment and try again.",
     badRequest: "The request was not valid.",
-    routing: "We couldn't reach the route service. Check your connection and try again.",
+    routing: "The route service isn't responding. Try again in a moment.",
+    noRoute: "We found no road between these places. Choose places you can drive between.",
     badLink: "It is incomplete or damaged. Ask for it again, or plan the trip yourself.",
     fuelPrice: "Fuel prices are missing. Try again later.",
     placeNotFound: "That place could not be found.",
@@ -266,6 +268,7 @@ export const en = {
   cost: {
     fuel: (km: string, litres: string, price: string, hillsPct: number) => `${km}, ${litres} at ${price}${hillsPct ? `, hills add ${hillsPct}%` : ""}`,
     noTolls: "No toll roads we know of",
+    unknownTolls: "We have no toll prices for this route",
     food: (people: string, days: string, rate: string) => `${people}, ${days} at ${rate} each a day`,
     stay: (nights: string, rooms: string, rate: string) => `${nights}, ${rooms} at ${rate}`,
     dayTrip: "Day trip, no hotel",
@@ -287,6 +290,8 @@ export const en = {
     fullLength: "Full length",
     part: (km: number, of: number) => `${km} km of ${of} km`,
   },
+  // Toll roads and plazas are named in English in the data; other languages list their names here.
+  tollNames: {} as Record<string, string>,
   saving: {
     share: "Lower cost each: add one person",
     shareDetail: (each: string, now: string, total: string) => `${each} each instead of ${now}, group total ${total}`,
