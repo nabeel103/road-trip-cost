@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { computeTrip, repriceTrip } from "./cost.ts";
 import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
 import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
-import { roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
+import { roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, movedPlace, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
 import { NoRouteError, RoutingError, bestMotorwayVia, getRoutes, googleToll, withMotorwayOption } from "./routing.ts";
 import { exactFirst } from "./places.ts";
 import plazaSeed from "./plazas.seed.json" with { type: "json" };
@@ -530,4 +530,15 @@ test("exactFirst: the place named exactly as typed leads, the rest keep their or
   const list = (...names: string[]) => names.map((main) => ({ id: main, main, secondary: "" }));
   assert.deepEqual(exactFirst(list("مریوان", "مری", "مریدکے"), "مری ").map((s) => s.main), ["مری", "مریوان", "مریدکے"]);
   assert.deepEqual(exactFirst(list("Lahore Fort", "Lahore"), "lahor").map((s) => s.main), ["Lahore Fort", "Lahore"]);
+});
+
+test("movedPlace: the first place is the start and the last the destination, whatever moved", () => {
+  const trip = { from: P("lahore"), stops: [P("islamabad")], to: P("murree") };
+  const order = (i: number, to: number) => { const m = movedPlace(trip, i, to); return [m.from, ...m.stops, m.to].map((p) => p.name); };
+  const [l, i, m] = [trip.from, trip.stops[0], trip.to].map((p) => p.name);
+  assert.deepEqual(order(0, 2), [i, m, l]);
+  assert.deepEqual(order(2, 0), [m, l, i]);
+  assert.deepEqual(order(1, 0), [i, l, m]);
+  assert.deepEqual([trip.from.name, trip.stops.length], [l, 1]); // the trip itself is left alone
+  assert.equal(movedPlace({ ...trip, stops: [] }, 0, 1).from.name, m);
 });

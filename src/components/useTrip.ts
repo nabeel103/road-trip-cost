@@ -7,7 +7,7 @@ import { hasLocalData, hasPlace, type Place } from "@/lib/data.ts";
 import { LOCAL_FIELDS, pickedRoad, shareQuery, stopIndexFor, type TripPlan } from "@/lib/trip.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { routeLabel } from "./format";
-import { checkPlaces } from "./placeNames";
+import { checkPlaces, withCountry } from "./placeNames";
 import { saveRecent } from "./recent";
 import { track } from "./track";
 
@@ -73,7 +73,10 @@ export function useTrip() {
   const update = useCallback((patch: Partial<TripInput>) => {
     if ("from" in patch || "to" in patch || "stops" in patch) { setPick(0); savedAs.current = null; }
     setTrip((x) => withPatch(x, patch));
-  }, [setPick]);
+    // The start sets the currency and prices. A stop from a link, moved to the start, has no country yet: look it up.
+    const { from } = patch;
+    if (from && hasPlace(from) && !from.cc) withCountry(from, locale).then((p) => setTrip((x) => (x.from === from ? withPatch(x, { from: p }) : x)));
+  }, [setPick, locale]);
 
   // replace: this result belongs to the history entry already open (a share link, Back), not a new one.
   const calculate = useCallback(async (input: TripInput, { quiet = false, replace = quiet, road }: { quiet?: boolean; replace?: boolean; road?: string | null } = {}) => {

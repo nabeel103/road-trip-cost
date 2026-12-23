@@ -1,9 +1,9 @@
 "use client";
-import { LIMITS, NO_PLACE, hasLocalData, hasPlace, type Place } from "@/lib/data.ts";
+import { hasLocalData, hasPlace } from "@/lib/data.ts";
 import { fromQuery, parseTripInput, type TripInput } from "@/lib/input.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
-import { Button, Icon, radioKeys } from "./ui";
-import { PlaceInput } from "./PlaceInput";
+import { Button, radioKeys } from "./ui";
+import { PlaceList } from "./PlaceList";
 import { roadLabel, routeLabel, tForQuery } from "./format";
 import type { RoadOption } from "./useRouteShape";
 import { useRecentTrips } from "./recent";
@@ -35,7 +35,6 @@ type FormProps = { trip: TripInput; update: (p: Partial<TripInput>) => void; sta
 
 export function LandingForm({ trip, update, start, roads, pick, setPick, editing }: FormProps) {
   const t = useT();
-  const setStop = (i: number, p: Place) => update({ stops: trip.stops.map((x, j) => (j === i ? p : x)) });
   const ready = hasPlace(trip.from) && hasPlace(trip.to);
 
   return (
@@ -43,25 +42,7 @@ export function LandingForm({ trip, update, start, roads, pick, setPick, editing
       <h1 className="font-display text-[38px] leading-[42px] sm:text-[54px] sm:leading-[56px] font-bold tracking-tight max-w-[14ch] m-0">{t.landing.title}</h1>
       <p className="text-[17px] text-muted max-w-[44ch] m-0">{t.landing.sub}</p>
       <form className="rounded-3xl bg-raised border border-line p-5 shadow-card flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (ready) start(); }}>
-        <div className="flex flex-wrap gap-3">
-          <PlaceInput label={t.landing.from} value={trip.from} onChange={(p) => update({ from: p })} />
-          <PlaceInput label={t.landing.to} value={trip.to} onChange={(p) => update({ to: p })} />
-        </div>
-        {trip.stops.map((s, i) => (
-          <div key={`${i}/${trip.stops.length}`} className="flex items-end gap-2">
-            <PlaceInput label={t.landing.stop(i + 1)} value={s} onChange={(p) => setStop(i, p)} />
-            <button type="button" className="size-13 rounded-xl grid place-items-center text-muted hover:bg-sunken" aria-label={t.landing.removeStop(i + 1)}
-              onClick={() => update({ stops: trip.stops.filter((_, j) => j !== i) })}>
-              <Icon name="close" />
-            </button>
-          </div>
-        ))}
-        {trip.stops.length < LIMITS.stops.max && (
-          <button type="button" className="self-start text-sm font-semibold text-brand inline-flex items-center gap-1 min-h-11"
-            onClick={() => update({ stops: [...trip.stops, NO_PLACE] })}>
-            <Icon name="plus" size={16} /> {t.landing.addStop}
-          </button>
-        )}
+        <PlaceList trip={trip} update={update} />
         {ready && <Roads options={roads} pick={pick} setPick={setPick} />}
         <Button type="submit" size="lg" block disabled={!ready}>{editing ? t.questions.update : t.landing.continue}</Button>
         <span className="text-xs text-muted">{!ready ? t.landing.pickBoth : editing ? t.landing.editHint : hasLocalData(trip.country) ? t.landing.nextHint : t.landing.nextHintOwn}</span>

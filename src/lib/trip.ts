@@ -35,6 +35,13 @@ export function tripStops(input: TripInput): Place[] {
   return [input.from, ...input.stops, input.to];
 }
 
+// The trip with the place at i (in driving order) moved to index to: the first is the start, the last the destination.
+export function movedPlace(input: Pick<TripInput, "from" | "to" | "stops">, i: number, to: number): Pick<TripInput, "from" | "to" | "stops"> {
+  const seq = tripStops(input as TripInput);
+  seq.splice(to, 0, ...seq.splice(i, 1));
+  return { from: seq[0], stops: seq.slice(1, -1), to: seq[seq.length - 1] };
+}
+
 // Where a stop picked on the map goes in the trip: between the two places it adds the least driving to.
 // Returns the index in stops to insert at (0 = right after the start).
 export function stopIndexFor(input: Pick<TripInput, "from" | "to" | "stops">, p: Place): number {

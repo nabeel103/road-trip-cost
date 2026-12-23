@@ -34,6 +34,7 @@ const ICONS: Record<string, ReactNode> = {
   edit: <><path d="M4 20h4L19 9l-4-4L4 16v4z" /><path d="M13 7l4 4" /></>,
   back: <path d="M15 5l-7 7 7 7" />,
   down: <path d="M6 9l6 6 6-6" />,
+  grip: <>{[6, 12, 18].flatMap((y) => [9, 15].map((x) => <circle key={`${x}/${y}`} cx={x} cy={y} r="1" fill="currentColor" />))}</>,
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   alert: <><path d="M12 3l10 18H2L12 3z" /><path d="M12 10v5M12 18h.01" /></>,

@@ -15,6 +15,11 @@ async function lookUp(p: Place, lang: Locale): Promise<Place | null> {
   return (await res.json()).place;
 }
 
+// A place from a link has no country; one that becomes the start needs it. The place as it is if it can't be told.
+export async function withCountry(p: Place, lang: Locale): Promise<Place> {
+  try { const cc = (await lookUp(p, lang))?.cc; return cc ? { ...p, cc } : p; } catch (e) { console.error("place country failed", e); return p; }
+}
+
 // The trip with its places named in lang, and the start's country (null when it can't be told).
 // hasCountry: the link said which country it is; if not, the start is looked up. Throws if the search is down.
 export async function checkPlaces(trip: TripInput, lang: Locale, hasCountry: boolean): Promise<{ trip: TripInput; country: string | null }> {
