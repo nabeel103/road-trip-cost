@@ -33,11 +33,18 @@ export async function searchPlaces(q: string, session: string, lang: string): Pr
     body: JSON.stringify({ input: q, sessionToken: session, languageCode: lang }),
   });
   type Prediction = { placeId: string; text?: { text: string }; structuredFormat?: { mainText?: { text: string }; secondaryText?: { text: string } } };
-  return ((data.suggestions ?? []) as { placePrediction?: Prediction }[])
+  const found = ((data.suggestions ?? []) as { placePrediction?: Prediction }[])
     .flatMap((s) => (s.placePrediction ? [s.placePrediction] : []))
     .slice(0, MAX_RESULTS)
     .map((p) => ({ id: p.placeId, main: p.structuredFormat?.mainText?.text ?? p.text?.text ?? "", secondary: p.structuredFormat?.secondaryText?.text ?? "" }));
+  return exactFirst(found, q);
 }
+
+// A place named exactly as typed comes first: Google may put a longer name before it ("مریوان" in Iran before "مری").
+export const exactFirst = (found: Suggestion[], q: string): Suggestion[] => {
+  const same = (s: Suggestion) => Number(s.main.trim().toLowerCase() === q.trim().toLowerCase());
+  return [...found].sort((a, b) => same(b) - same(a)); // stable: Google's order otherwise
+};
 
 // A point picked on the map, named after the town or area it is in (Google Geocoding API, same server key).
 // The place keeps the exact point picked; only its name and country come from Google.

@@ -6,6 +6,7 @@ import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type L
 import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
 import { roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
 import { NoRouteError, RoutingError, bestMotorwayVia, getRoutes, googleToll, withMotorwayOption } from "./routing.ts";
+import { exactFirst } from "./places.ts";
 import plazaSeed from "./plazas.seed.json" with { type: "json" };
 import { ur } from "../i18n/ur.ts";
 import { withCurrency } from "../i18n/locales.ts";
@@ -523,4 +524,10 @@ test("getRoutes: no road between the places is told apart from a service that fa
     globalThis.fetch = realFetch;
     if (realKey === undefined) delete process.env.GOOGLE_MAPS_API_KEY; else process.env.GOOGLE_MAPS_API_KEY = realKey;
   }
+});
+
+test("exactFirst: the place named exactly as typed leads, the rest keep their order", () => {
+  const list = (...names: string[]) => names.map((main) => ({ id: main, main, secondary: "" }));
+  assert.deepEqual(exactFirst(list("مریوان", "مری", "مریدکے"), "مری ").map((s) => s.main), ["مری", "مریوان", "مریدکے"]);
+  assert.deepEqual(exactFirst(list("Lahore Fort", "Lahore"), "lahor").map((s) => s.main), ["Lahore Fort", "Lahore"]);
 });
