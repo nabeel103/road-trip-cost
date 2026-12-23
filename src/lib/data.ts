@@ -2,11 +2,18 @@
 // Places come only from the place search (Google); changing figures (fuel prices, tolls) from refdata.ts.
 
 export type VehicleClass = "car" | "wagon";
-export type FuelType = "petrol" | "diesel";
-export const FUELS: FuelType[] = ["petrol", "diesel"];
+export type FuelType = "petrol" | "diesel" | "hioctane" | "cng" | "electric";
+export const FUELS: FuelType[] = ["petrol", "diesel", "hioctane", "cng", "electric"];
+// What a fuel is sold by. "Fuel average" is km per this unit, and a fuel price is for one of it.
+export type FuelUnit = "L" | "kg" | "kWh";
+export const unitOf = (f: FuelType): FuelUnit => (f === "cng" ? "kg" : f === "electric" ? "kWh" : "L");
+// We hold prices only for the fuels OGRA sets. The others differ by station, so the traveller enters what they pay.
+export const holdsFuelPrice = (country: string, f: FuelType) => hasLocalData(country) && (f === "petrol" || f === "diesel");
+export const ELECTRIC_AVERAGE = 6; // km per kWh, a usual electric car: where the average starts when electric is picked
 
 // Any point the user picks in the place search. cc: ISO country code, when the place search gave one.
-export type Place = { name: string; lat: number; lng: number; cc?: string };
+// id: Google's place id, to ask for its name in another language; a pin put on the map has none.
+export type Place = { name: string; lat: number; lng: number; cc?: string; id?: string };
 // A box the user hasn't filled yet. The trip starts with From and To empty.
 export const NO_PLACE: Place = { name: "", lat: 0, lng: 0 };
 export const hasPlace = (p: Place) => p.name !== "";
@@ -108,18 +115,36 @@ export const VEHICLES: Vehicle[] = [
   { id: "other", mileage: 12, fuel: "petrol", tollClass: "car" },
 ];
 
+// Exact models within a type: the lower end of the highway range listed for each on pakwheels.com (fuel-average
+// pages and owner reviews, Dec 2026), since these are road trips with a loaded car. Estimates: the traveller can
+// change them. Names are display text (src/i18n).
+export type ModelId = "alto" | "cultus" | "wagonr" | "swift" | "corolla" | "yaris" | "city" | "civic"
+  | "fortuner" | "hilux" | "prado" | "sportage" | "tucson" | "h6" | "cross" | "hiace" | "karvaan" | "every" | "bolan";
+export type Model = { id: ModelId; vehicle: VehicleId; mileage: number; fuel: FuelType };
+const model = (vehicle: VehicleId, id: ModelId, mileage: number, fuel: FuelType = "petrol"): Model => ({ id, vehicle, mileage, fuel });
+export const MODELS: Model[] = [
+  model("small", "alto", 20), model("small", "cultus", 17), model("small", "wagonr", 16), model("small", "swift", 15),
+  model("sedan", "corolla", 13), model("sedan", "yaris", 15), model("sedan", "city", 16), model("sedan", "civic", 14),
+  model("suv", "fortuner", 11, "diesel"), model("suv", "hilux", 11, "diesel"), model("suv", "prado", 12, "diesel"),
+  model("suv", "sportage", 12), model("suv", "tucson", 14), model("suv", "h6", 15), model("suv", "cross", 18),
+  model("van", "hiace", 10, "diesel"), model("van", "karvaan", 12), model("van", "every", 14), model("van", "bolan", 13),
+];
+export const modelOf = (t: { vehicle: string; model: string | null }) => MODELS.find((m) => m.vehicle === t.vehicle && m.id === t.model);
+
 // Every allowed answer. Server validation (input.ts), counters, sliders and tips all read these.
 export const LIMITS = {
   travellers: { min: 1, max: 20 },
   nights: { min: 0, max: 30 },
   rooms: { min: 1, max: 20 },
   stops: { max: 3 },
-  mileage: { min: 3, max: 40, step: 0.5 }, // km per litre
+  mileage: { min: 3, max: 60, step: 0.5 }, // km per litre (or kg, kWh: unitOf)
+  mileageSlider: { max: 40 }, // cars; the traveller's own vehicle can go to mileage.max
+  vehicleName: { max: 40 },
   // Money limits are wide because they hold any currency (a few dollars to millions of rupiah).
   roomRate: { min: 1, max: 100_000_000 }, // per room per night; a share link may carry any of this
   roomRateSlider: { min: 2000, max: 50_000, step: 500 }, // rupees: the typical Pakistan range the slider shows
   food: { min: 1, max: 10_000_000 }, // per person per day
-  fuelPrice: { min: 0.01, max: 1_000_000 }, // per litre
+  fuelPrice: { min: 0.01, max: 1_000_000 }, // per litre (or kg, kWh)
   extra: { min: 0, max: 1_000_000_000, step: 1 },
 } as const;
 

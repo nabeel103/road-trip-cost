@@ -5,8 +5,9 @@ import { DEFAULT_TRIP, fromQuery, parseTripInput, toQuery, type ErrorKey, type T
 import { repriceTrip } from "@/lib/cost.ts";
 import { hasLocalData, hasPlace, type Place } from "@/lib/data.ts";
 import { LOCAL_FIELDS, pickedRoad, shareQuery, stopIndexFor, type TripPlan } from "@/lib/trip.ts";
-import { useT } from "@/i18n/I18n.tsx";
+import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { routeLabel } from "./format";
+import { checkPlaces } from "./placeNames";
 import { saveRecent } from "./recent";
 import { track } from "./track";
 
@@ -33,13 +34,15 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 // country are in the wrong currency, so they are cleared, and hire is kept only where we know its rates.
 function withPatch(x: TripInput, patch: Partial<TripInput>): TripInput {
   const next = { ...x, ...patch };
+  // A price typed for one fuel says nothing about another.
+  if (next.fuel !== x.fuel && !("fuelPrice" in patch)) next.fuelPrice = null;
   const cc = patch.from?.cc;
   if (!cc || cc === x.country) return next;
   return { ...next, country: cc, fuelPrice: null, roomRate: null, food: null, hire: next.hire && hasLocalData(cc) };
 }
 
 export function useTrip() {
-  const t = useT();
+  const t = useT(), locale = useLocale();
   const [view, setView] = useState<View>(START);
   const [trip, setTrip] = useState<TripInput>(DEFAULT_TRIP);
   const [plan, setPlan] = useState<TripPlan | null>(null);
@@ -61,10 +64,10 @@ export function useTrip() {
   // Safari throws if history is replaced more than 100 times in 10 s, so sliders save only on release.
   const save = useCallback((p: TripPlan, i: number) => {
     const q = shareQuery(p, i);
-    saveRecent({ q, label: routeLabel(t, p.input), perPerson: p.options[i].result.perPerson }, savedAs.current);
+    saveRecent({ q, label: routeLabel(t, p.input), perPerson: p.options[i].result.perPerson, lang: locale }, savedAs.current);
     savedAs.current = q;
     return `?${q}`;
-  }, [t]);
+  }, [t, locale]);
 
   // A change of places is a new set of roads: the road picked goes back to the first (the fastest).
   const update = useCallback((patch: Partial<TripInput>) => {
@@ -100,7 +103,7 @@ export function useTrip() {
   // Shows the trip in the address: a share link, or Back to a result.
   const plans = useRef<TripPlan | null>(null);
   useEffect(() => { plans.current = plan; }, [plan]);
-  const openLink = useCallback(() => {
+  const openLink = useCallback(async () => {
     const q = new URLSearchParams(location.search);
     const parsed = parseTripInput(fromQuery(q));
     if (!parsed.ok) { setErrors(["badLink"]); setView({ ...START, screen: "error" }); return; }
@@ -112,9 +115,22 @@ export function useTrip() {
       setView({ ...START, screen: "result" });
       return;
     }
+    const id = ++request.current;
+    setView({ ...START, screen: "calc" });
+    let input = parsed.input, country: string | null = null;
+    // Place search down: the names as they are in the link, and its country as it always was.
+    try { ({ trip: input, country } = await checkPlaces(input, locale, q.has("country"))); } catch (e) { console.error("place names failed", e); }
+    if (id !== request.current) return;
+    if (country && country !== input.country) {
+      // An older link without its country, from abroad: we hold no prices there, so ask for them.
+      setTrip(withPatch(input, { from: { ...input.from, cc: country } }));
+      go({ screen: "questions", step: 0, editing: false }, { replace: true });
+      return;
+    }
+    setTrip(input);
     // Which road "M-2" is, is known only once the roads are back.
-    calculate(parsed.input, { replace: true, road: q.get("road") });
-  }, [calculate, setPick]);
+    calculate(input, { replace: true, road: q.get("road") });
+  }, [calculate, go, locale, setPick]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the URL once on first load
@@ -134,8 +150,6 @@ export function useTrip() {
   // Forward to a question after a reload: the places are gone, so start with them.
   const screen = view.screen === "questions" && !ready ? "landing" : view.screen;
 
-  // ponytail: place names stay in the language they were picked in (Google names them in the page's language at
-  // the time), so a link opened in the other language shows them as made. Keep place ids and re-fetch if that matters.
   return {
     screen, step: view.step, editing: view.editing, trip, plan, pick, errors,
     option: plan?.options[pick] ?? plan?.options[0],

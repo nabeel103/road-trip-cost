@@ -5,11 +5,11 @@
 // afterwards costs no second routing call.
 import { parsePlace, type ErrorKey } from "@/lib/input.ts";
 import { LIMITS, hasLocalData } from "@/lib/data.ts";
-import { routeShape } from "@/lib/trip.ts";
+import { roadOf, routeShape } from "@/lib/trip.ts";
 import { getRoutes, RoutingError } from "@/lib/routing.ts";
 import { placeHills } from "@/lib/elevation.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
-import { mainRoad, type LatLng } from "@/lib/tolls.ts";
+import type { LatLng } from "@/lib/tolls.ts";
 
 const limited = rateLimiter("route", 30); // routing calls cost money, as for /api/trip
 
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const points: LatLng[] = valid.map((p) => [p.lat, p.lng]);
     const [routes, hills] = await Promise.all([getRoutes(points, !hasLocalData(body.country)), placeHills(valid)]);
     // Every option, in the order /api/trip prices them, so a road picked on the planner map is the one priced.
-    const options = routes.map((r) => ({ ...routeShape(r.line, valid), km: Math.round(r.km), minutes: Math.round(r.minutes), road: mainRoad(r.steps) }));
+    const options = routes.map((r) => ({ ...routeShape(r.line, valid), km: Math.round(r.km), minutes: Math.round(r.minutes), road: roadOf(r) }));
     return Response.json({ options, hills });
   } catch (e) {
     console.error("route shape failed", e);

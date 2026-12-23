@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { computeTrip, repriceTrip } from "./cost.ts";
 import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
 import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
-import { closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
+import { roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
 import { bestMotorwayVia, googleToll, withMotorwayOption } from "./routing.ts";
 import { withCurrency } from "../i18n/locales.ts";
 import { incr, getJSON, setJSON } from "./store.ts";
 import { decodePolyline, encodePolyline, resampleLine } from "./polyline.ts";
 import { waysToSave } from "./savings.ts";
-import { currencyOf, daysSince, hillShareOf, isHillAt, sceneryOf, type Place, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
+import { LIMITS, MODELS, VEHICLES, currencyOf, daysSince, hillShareOf, isHillAt, sceneryOf, type Place, type TollRoad, type TollPlaza, type FuelPrice, type RefData } from "./data.ts";
 
 // Test places (the app itself has no city list: places come from the place search).
 const PLACES: Record<string, Place> = {
@@ -23,7 +23,7 @@ const P = (id: string) => PLACES[id];
 const petrol: FuelPrice = { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA", sourceUrl: "" };
 const m2: TollRoad = { ref: "M-2", name: "M-2", lengthKm: 359, fares: { car: 1430, wagon: 2390 }, verifiedOn: "2026-07-06", sourceUrl: null };
 const ref: RefData = { fuel: [petrol], roads: [m2], plazas: [] };
-const base: TripInput = { country: "PK", from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, food: null, fuelPrice: null, extra: 0, hire: false, month: null };
+const base: TripInput = { country: "PK", from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", model: null, fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, food: null, fuelPrice: null, extra: 0, hire: false, month: null };
 const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noFare: [], noRoadNames: false, unknown: false });
 // A trip in Germany: no figures of our own there, so the traveller's prices are required.
 const berlin = { name: "Berlin", lat: 52.52, lng: 13.405 }, munich = { name: "Munich", lat: 48.137, lng: 11.575 };
@@ -399,8 +399,26 @@ test("any country: the traveller's prices are required where we hold none, and s
   assert.ok(parseTripInput({ ...abroad, roomRate: null, nights: 0 }).ok); // a day trip needs no hotel price
   assert.ok(!parseTripInput({ ...abroad, hire: true }).ok); // no hire rates outside Pakistan
   assert.ok(!parseTripInput({ ...abroad, country: "Germany" }).ok);
-  const old = parseTripInput(fromQuery(new URLSearchParams(toQuery(base)))); // no country in the link: Pakistan
-  assert.ok(old.ok && old.input.country === "PK" && !toQuery(base).includes("country"));
+  const link = new URLSearchParams(toQuery(base));
+  assert.equal(link.get("country"), "PK"); // always in the link, so one without it is known to be old
+  link.delete("country");
+  const old = parseTripInput(fromQuery(link));
+  assert.ok(old.ok && old.input.country === "PK");
+});
+
+test("places: Google's id survives the share link, names keep their commas, a bad id is dropped", () => {
+  const paris = { name: "Paris, Texas", lat: 33.66, lng: -95.55, id: "ChIJ_a-1:x" };
+  const r = parseTripInput(fromQuery(new URLSearchParams(toQuery({ ...base, to: paris }))));
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(r.input.to, paris);
+  assert.deepEqual(parsePlace("33.66,-95.55,Paris, Texas"), { name: "Paris, Texas", lat: 33.66, lng: -95.55 });
+  assert.deepEqual(parsePlace({ name: "x", lat: 1, lng: 2, id: "../a" }), { name: "x", lat: 1, lng: 2 });
+});
+
+test("road names: the provider's abroad, else the number read from the turns", () => {
+  assert.equal(roadOf({ name: "A9", steps: [{ ref: "Merge onto M-2", km: 9 }] }), "A9");
+  assert.equal(roadOf({ steps: [{ ref: "Merge onto M-2", km: 9 }] }), "M-2");
+  assert.equal(roadOf({ steps: [] }), null);
 });
 
 test("any country: typed prices, no parking or hill rules, tolls from the route provider", () => {
@@ -425,8 +443,10 @@ test("any country: typed prices, no parking or hill rules, tolls from the route 
   assert.equal(planTrip(base, [{ ...route, toll: { amount: 5, currency: "USD" } }], ref).options[0].tolls.items[0].road, "M-2");
 });
 
-test("google tolls: no tollInfo means no tolls, tollInfo without a price means unknown", () => {
+test("google tolls: no tollInfo or toll warning means no tolls, either without a price means unknown", () => {
   assert.equal(googleToll({}), null);
+  assert.equal(googleToll({ travelAdvisory: {}, warnings: ["This route includes a highway."] }), null); // Berlin–Munich
+  assert.deepEqual(googleToll({ travelAdvisory: {}, warnings: ["This route has tolls."] }), { amount: null, currency: "" }); // Paris–Lyon
   assert.deepEqual(googleToll({ travelAdvisory: { tollInfo: {} } }), { amount: null, currency: "" });
   assert.deepEqual(googleToll({ travelAdvisory: { tollInfo: { estimatedPrice: [{ currencyCode: "EUR", units: "12", nanos: 500000000 }] } } }), { amount: 12.5, currency: "EUR" });
 });
@@ -458,4 +478,26 @@ test("share link: carries the road picked, so the link, its picture and the mess
   assert.equal(pickedRoad(plan(["N-5", "M-2"]).options, null), 0); // older links
   assert.equal(pickedRoad(plan(["N-5"]).options, "M-2"), 0); // that road is no longer offered
   assert.ok(parseTripInput(fromQuery(new URLSearchParams(shareQuery(plan(["N-5", "M-2"]), 1)))).ok);
+});
+
+test("vehicles: every model fits its type's limits and survives the share link", () => {
+  const link = (t: TripInput) => parseTripInput(fromQuery(new URLSearchParams(toQuery(t))));
+  for (const m of MODELS) {
+    assert.ok(VEHICLES.some((v) => v.id === m.vehicle) && m.mileage >= LIMITS.mileage.min && m.mileage <= LIMITS.mileage.max);
+    const r = link({ ...base, vehicle: m.vehicle, model: m.id, mileage: m.mileage, fuel: m.fuel });
+    assert.ok(r.ok && r.input.model === m.id);
+  }
+  const wrongType = link({ ...base, vehicle: "van", model: "alto" });
+  assert.ok(wrongType.ok && wrongType.input.model === null);
+});
+
+test("vehicles: the traveller's own, on a fuel we hold no price for, is priced with what they typed", () => {
+  const own: TripInput = { ...base, vehicle: "other", model: " My EV\u0000 ", fuel: "electric", mileage: 6, fuelPrice: 60 };
+  const r = parseTripInput(fromQuery(new URLSearchParams(toQuery(own))));
+  assert.ok(r.ok && r.input.model === "My EV" && r.input.fuel === "electric");
+  const plan = planTrip(r.input, [{ km: 300, minutes: 240, line: [[31.5, 74.3], [33.7, 73]], steps: [] }], ref);
+  const fuel = plan.options[0].result.lines.find((l) => l.category === "fuel")!;
+  assert.deepEqual([fuel.amount, fuel.trust], [6000, "yours"]); // 600 km both ways / 6 km per kWh x Rs 60
+  const noPrice = parseTripInput({ ...own, fuelPrice: null });
+  assert.ok(!noPrice.ok && noPrice.errors.includes("fuelPriceIn"));
 });

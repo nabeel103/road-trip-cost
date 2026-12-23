@@ -18,7 +18,7 @@ export class RoutingError extends Error {}
 // tolls: also ask for the provider's toll estimate (Google only; it bills that at a higher tier, so only where we
 // hold no toll data). The motorway option is for the home country's motorways, so it is skipped then.
 export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[]> {
-  const key = `routes3:${tolls ? "tolls:" : ""}${points.map((p) => p.join(",")).join(";")}`;
+  const key = `routes3:${tolls ? "tolls2:" : ""}${points.map((p) => p.join(",")).join(";")}`;
   const hit = await getJSON<Route[]>(key);
   if (hit) return hit;
   const { GOOGLE_MAPS_API_KEY: google, ORS_API_KEY: ors, NODE_ENV, ALLOW_DEMO_ROUTING } = process.env;
@@ -115,14 +115,17 @@ type GoogleRoute = {
   polyline: { encodedPolyline: string };
   legs: { steps: { distanceMeters?: number; navigationInstruction?: { instructions?: string } }[] }[];
   travelAdvisory?: { tollInfo?: { estimatedPrice?: { currencyCode: string; units?: string; nanos?: number }[] } };
+  warnings?: string[]; // in languageCode (en)
+  description?: string; // the main road or roads: "A9"
 };
 const waypoint = ([latitude, longitude]: LatLng) => ({ location: { latLng: { latitude, longitude } } });
 
-// Google's toll answer: no tollInfo = no tolls expected; tollInfo without a price = tolls, price unknown.
-export function googleToll(r: Pick<GoogleRoute, "travelAdvisory">): RouteToll {
+// Google's toll answer. A price = the toll. No price = tolls, price unknown, if there is a tollInfo or only the
+// warning "This route has tolls." (all Google sends for France and Italy, say). Neither = no tolls.
+export function googleToll(r: Pick<GoogleRoute, "travelAdvisory" | "warnings">): RouteToll {
   const info = r.travelAdvisory?.tollInfo;
-  if (!info) return null;
-  const [p] = info.estimatedPrice ?? [];
+  if (!info && !r.warnings?.some((w) => /\btolls?\b/i.test(w))) return null;
+  const [p] = info?.estimatedPrice ?? [];
   return p ? { amount: Number(p.units ?? 0) + (p.nanos ?? 0) / 1e9, currency: p.currencyCode } : { amount: null, currency: "" };
 }
 
@@ -134,7 +137,7 @@ async function viaGoogle(points: LatLng[], key: string, tolls: boolean): Promise
     headers: {
       "Content-Type": "application/json",
       "X-Goog-Api-Key": key,
-      "X-Goog-FieldMask": tolls ? `${FIELDS},routes.travelAdvisory.tollInfo` : FIELDS,
+      "X-Goog-FieldMask": tolls ? `${FIELDS},routes.travelAdvisory.tollInfo,routes.warnings,routes.description` : FIELDS,
     },
     body: JSON.stringify({
       ...(tolls && { extraComputations: ["TOLLS"] }),
@@ -157,6 +160,6 @@ async function viaGoogle(points: LatLng[], key: string, tolls: boolean): Promise
     minutes: parseInt(r.duration, 10) / 60,
     line: decodePolyline(r.polyline.encodedPolyline),
     steps: r.legs.flatMap((l) => l.steps.map((s) => ({ ref: s.navigationInstruction?.instructions ?? null, km: (s.distanceMeters ?? 0) / 1000 }))),
-    ...(tolls && { toll: googleToll(r) }),
+    ...(tolls && { toll: googleToll(r), name: r.description?.replaceAll(" and ", " / ") }), // no English word on the Urdu page
   }));
 }

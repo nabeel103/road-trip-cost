@@ -13,11 +13,11 @@ export type TripResult = {
   perPerson: number;
   range: [number, number];
   km: number;
-  litres: number;
+  litres: number; // or kg or kWh, as the fuel is sold (unitOf)
   days: number;
   rooms: number;
   fuel: FuelPrice | null; // the latest price we hold for the trip's country, if any
-  fuelPrice: number; // per litre, as used: the traveller's price, else fuel.price
+  fuelPrice: number; // per unit, as used: the traveller's price, else fuel.price
   fuelFactor: number;
   hill: boolean; // the trip goes into the hills (summer hotel prices)
   peakSeason: boolean; // hill hotel rates raised for the month chosen

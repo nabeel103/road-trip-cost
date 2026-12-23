@@ -4,10 +4,11 @@
 // 3. the stay (nights, rooms, hotel and food level: usually the biggest cost).
 // Every answer starts filled in, so "Next" alone always works.
 import { useEffect, useState, type ReactNode } from "react";
-import { VEHICLES, FUELS, LIMITS, STYLES, QUICK_TRAVELLERS, QUICK_NIGHTS, HIRE_PER_DAY, MONTHS, currencyOf, hasLocalData, suggestedRooms, type FuelPrice, type StyleId } from "@/lib/data.ts";
+import { VEHICLES, MODELS, ELECTRIC_AVERAGE, FUELS, holdsFuelPrice, modelOf, unitOf, LIMITS, STYLES, QUICK_TRAVELLERS, QUICK_NIGHTS, HIRE_PER_DAY, MONTHS, currencyOf, hasLocalData, suggestedRooms, type FuelPrice, type FuelType, type StyleId } from "@/lib/data.ts";
 import type { TripInput } from "@/lib/input.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { Button, Chip, Icon, NumberField, Slider, Stepper, radioKeys } from "./ui";
+import { VehiclePicture } from "./VehiclePicture";
 import { dateLabel, mileageHint } from "./format";
 import { QUESTIONS } from "./useTrip";
 
@@ -77,9 +78,9 @@ function WhoIsGoing({ trip, update }: { trip: TripInput; update: Update }) {
 
 // Prices the traveller enters where we hold none (hasLocalData false): fuel on the drive question, hotel and food
 // on the stay question, all three in the result's fine-tune (OwnPrices).
-function FuelPriceField({ trip, update }: { trip: TripInput; update: Update }) {
-  const q = useT().questions.drive;
-  return <NumberField label={q.fuelPrice} sub={q.fuelPriceSub} prefix={currencyOf(trip.country)} value={trip.fuelPrice}
+export function FuelPriceField({ trip, update }: { trip: TripInput; update: Update }) {
+  const t = useT(), q = t.questions.drive;
+  return <NumberField key={trip.fuel} label={q.fuelPrice} sub={q.fuelPriceSub(unitOf(trip.fuel))} prefix={hasLocalData(trip.country) ? t.result.currency : currencyOf(trip.country)} value={trip.fuelPrice}
     min={LIMITS.fuelPrice.min} max={LIMITS.fuelPrice.max} onCommit={(n) => update({ fuelPrice: n })} />;
 }
 
@@ -99,9 +100,13 @@ export function OwnPrices({ trip, update }: { trip: TripInput; update: Update })
   return <><FuelPriceField trip={trip} update={update} /><StayPriceFields trip={trip} update={update} /></>;
 }
 
+// A car's average fits the usual slider; the traveller's own vehicle may be anything.
+export const averageMax = (trip: TripInput) => (trip.vehicle === "other" ? LIMITS.mileage.max : Math.max(LIMITS.mileageSlider.max, trip.mileage));
+
 // The answers each question needs before "Next": only the typed prices, where we hold none.
 const answered = (step: number, trip: TripInput) =>
-  hasLocalData(trip.country) || (step === 1 ? trip.fuelPrice != null : step === 2 ? trip.food != null && (trip.nights === 0 || trip.roomRate != null) : true);
+  step === 1 ? holdsFuelPrice(trip.country, trip.fuel) || trip.fuelPrice != null
+    : step !== 2 || hasLocalData(trip.country) || (trip.food != null && (trip.nights === 0 || trip.roomRate != null));
 
 export const allAnswered = (trip: TripInput) => Array.from({ length: QUESTIONS }, (_, i) => answered(i, trip)).every(Boolean);
 
@@ -112,22 +117,79 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
   const fetched = useFuelPrices();
   const prices = local ? fetched : []; // our fuel prices are the home country's
   const priceOf = (f: string) => prices.find((p) => p.fuel === f);
-  const chosen = local ? priceOf(trip.fuel) : trip.fuelPrice != null ? { price: trip.fuelPrice, source: null, effectiveFrom: "" } : undefined;
-  // Fuel, average and hire have usual values, so they stay folded; open when the traveller has to, or did, set them.
-  const [more, setMore] = useState(trip.vehicle === "other" || trip.hire);
-  const [per100Before, per100After] = q.per100(t.kmPerL(trip.mileage));
+  const held = holdsFuelPrice(trip.country, trip.fuel), other = trip.vehicle === "other";
+  const chosen = held ? priceOf(trip.fuel) : trip.fuelPrice != null ? { price: trip.fuelPrice, source: null, effectiveFrom: "" } : undefined;
+  // Fuel, average and hire have usual values, so they stay folded; open when a hired one was chosen.
+  const [more, setMore] = useState(trip.hire);
+  // Electric averages are per kWh, a different scale: moving to or from it starts again from a usual figure.
+  const setFuel = (fuel: FuelType) => update({ fuel, ...((fuel === "electric") !== (trip.fuel === "electric") &&
+    { mileage: fuel === "electric" ? ELECTRIC_AVERAGE : (modelOf(trip) ?? vehicle).mileage }) });
+  const [per100Before, per100After] = q.per100(t.kmPerL(trip.mileage, unitOf(trip.fuel)));
+  // Vehicle and model picks set these to usual values; the traveller can then match their own.
+  const priceField = !held && <FuelPriceField trip={trip} update={update} />;
+  const fuelAndAverage = (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className="font-semibold">{q.fuel}</span>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={q.fuel}>
+          {FUELS.map((f) => (
+            <Chip key={f} selected={trip.fuel === f} onClick={() => setFuel(f)}>
+              {t.fuels[f]}{priceOf(f) && <span className="font-normal tabular">{t.listSep}{t.perLitre(t.rs(priceOf(f)!.price))}</span>}
+            </Chip>
+          ))}
+        </div>
+      </div>
+      <Slider label={q.average} sub={mileageHint(t, trip)} value={trip.mileage} min={LIMITS.mileage.min} max={averageMax(trip)} step={LIMITS.mileage.step}
+        format={(n) => t.kmPerL(n, unitOf(trip.fuel))} onChange={(n) => update({ mileage: n })} />
+      {(local || other) && priceField}
+      {chosen && (
+        <p className="text-sm text-muted m-0">
+          {per100Before}<span className="font-semibold text-ink tabular">{t.rs((100 / trip.mileage) * chosen.price)}</span>{per100After}
+          {chosen.source && <>{" "}{q.priceFrom(chosen.source, dateLabel(t, chosen.effectiveFrom))}</>}
+        </p>
+      )}
+    </div>
+  );
   return (
     <section className="flex flex-col gap-4">
       <Heading title={q.title} hint={q.hint} />
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.vehicle} onKeyDown={radioKeys}>
         {VEHICLES.map((v) => (
-          <OptionCard key={v.id} selected={trip.vehicle === v.id} onClick={() => { update({ vehicle: v.id, mileage: v.mileage, fuel: v.fuel }); if (v.id === "other") setMore(true); }} className="p-3 flex flex-col gap-0.5">
+          <OptionCard key={v.id} selected={trip.vehicle === v.id} onClick={() => update({ vehicle: v.id, model: null, mileage: v.mileage, fuel: v.fuel })} className={`p-3 flex flex-col gap-0.5 ${v.id === "other" ? "col-span-2" : ""}`}>
+            {v.id !== "other" && <VehiclePicture vehicle={v.id} />}
             <span className="font-semibold">{t.vehicles[v.id].name}</span>
             <span className="text-sm text-muted">{t.vehicles[v.id].examples}</span>
             {v.id !== "other" && <span className="text-sm tabular">{q.spec(t.kmPerL(v.mileage), t.fuels[v.fuel], v.tollClass === "wagon")}</span>}
           </OptionCard>
         ))}
       </div>
+      {other ? (
+        <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="font-semibold">{q.name}</span>
+            <input type="text" value={trip.model ?? ""} maxLength={LIMITS.vehicleName.max} placeholder={q.namePlaceholder} autoComplete="off"
+              className="min-h-12 rounded-xl border-[1.5px] border-line-strong bg-surface px-3 text-[17px]"
+              onChange={(e) => update({ model: e.target.value || null })} />
+          </label>
+          {fuelAndAverage}
+          {local && <p className="m-0 text-sm text-muted">{q.tollNote}</p>}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <span className="font-semibold">{q.model}</span>
+          <div className="flex flex-wrap gap-2" role="group" aria-label={q.model}>
+            {MODELS.filter((m) => m.vehicle === trip.vehicle).map((m) => {
+              const on = trip.model === m.id;
+              // Tapping it again goes back to the type's usual figures.
+              return (
+                <Chip key={m.id} selected={on} onClick={() => update(on ? { model: null, mileage: vehicle.mileage, fuel: vehicle.fuel } : { model: m.id, mileage: m.mileage, fuel: m.fuel })}>
+                  {t.models[m.id]}<span className="font-normal tabular">{t.listSep}{t.kmPerL(m.mileage)}</span>
+                </Chip>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.journey} onKeyDown={radioKeys}>
         <OptionCard selected={trip.trip === "return"} onClick={() => update({ trip: "return" })} className="p-3 flex flex-col gap-0.5">
           <span className="font-semibold">{q.return}</span>
@@ -138,13 +200,13 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
           <span className="text-sm text-muted">{q.onewaySub}</span>
         </OptionCard>
       </div>
-      {/* Needed where we hold no fuel price, so never folded away. */}
-      {!local && <div className="rounded-2xl bg-raised border border-line p-4"><FuelPriceField trip={trip} update={update} /></div>}
-      <details className="group rounded-2xl bg-raised border border-line" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+      {/* Abroad every trip needs a fuel price, so it is not folded away with the rest. */}
+      {!local && !other && <div className="rounded-2xl bg-raised border border-line p-4">{priceField}</div>}
+      {(!other || local) && <details className="group rounded-2xl bg-raised border border-line" open={more || (local && !held && !other)} onToggle={(e) => setMore(e.currentTarget.open)}>
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
           <span>
-            <span className="block font-semibold">{local ? q.adjust : q.adjustFuel}</span>
-            <span className="block text-sm text-muted">{[t.fuels[trip.fuel], t.kmPerL(trip.mileage), local && (trip.hire ? q.hire : q.own)].filter(Boolean).join(t.listSep)}</span>
+            <span className="block font-semibold">{other ? q.whose : local ? q.adjust : q.adjustFuel}</span>
+            <span className="block text-sm text-muted">{[!other && t.fuels[trip.fuel], !other && t.kmPerL(trip.mileage, unitOf(trip.fuel)), local && (trip.hire ? q.hire : q.own)].filter(Boolean).join(t.listSep)}</span>
           </span>
           <span className="transition group-open:rotate-180"><Icon name="down" /></span>
         </summary>
@@ -162,29 +224,9 @@ function TheDrive({ trip, update }: { trip: TripInput; update: Update }) {
               </OptionCard>
             </div>
           )}
-          {/* Vehicle picks set these to its usual values; the traveller can then match their own. */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <span className="font-semibold">{q.fuel}</span>
-              <div className="flex gap-2" role="group" aria-label={q.fuel}>
-                {FUELS.map((f) => (
-                  <Chip key={f} selected={trip.fuel === f} onClick={() => update({ fuel: f })}>
-                    {t.fuels[f]}{priceOf(f) && <span className="font-normal tabular">{t.listSep}{t.perLitre(t.rs(priceOf(f)!.price))}</span>}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-            <Slider label={q.average} sub={mileageHint(t, vehicle)} value={trip.mileage} min={LIMITS.mileage.min} max={LIMITS.mileage.max} step={LIMITS.mileage.step}
-              format={t.kmPerL} onChange={(n) => update({ mileage: n })} />
-            {chosen && (
-              <p className="text-sm text-muted m-0">
-                {per100Before}<span className="font-semibold text-ink tabular">{t.rs((100 / trip.mileage) * chosen.price)}</span>{per100After}
-                {chosen.source && <>{" "}{q.priceFrom(chosen.source, dateLabel(t, chosen.effectiveFrom))}</>}
-              </p>
-            )}
-          </div>
+          {!other && fuelAndAverage}
         </div>
-      </details>
+      </details>}
     </section>
   );
 }
@@ -275,7 +317,7 @@ export function Questions({ step, trip, update, next, back, skip, editing }: {
             ) : (
               <>
                 {/* Typical answers include our prices, so they exist only where we hold them. */}
-                {!last && hasLocalData(trip.country) && <Button variant="secondary" onClick={skip}>{q.skip}</Button>}
+                {!last && hasLocalData(trip.country) && <Button variant="secondary" onClick={skip} disabled={!allAnswered(trip)}>{q.skip}</Button>}
                 <Button onClick={next} disabled={!answered(step, trip)}>{last ? q.show : q.next}</Button>
               </>
             )}

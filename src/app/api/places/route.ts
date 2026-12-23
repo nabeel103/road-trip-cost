@@ -4,12 +4,11 @@
 import type { NextRequest } from "next/server";
 import { placeAt, placeDetails, searchPlaces, PlacesError } from "@/lib/places.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
-import { parsePlace, type ErrorKey } from "@/lib/input.ts";
+import { PLACE_ID, parsePlace, type ErrorKey } from "@/lib/input.ts";
 import { isLocale } from "@/i18n/locales.ts";
 
 const limited = rateLimiter("places", 90); // typing sends a request per pause, so allow more than /api/trip
 const SESSION = /^[A-Za-z0-9-]{8,64}$/;
-const PLACE_ID = /^[A-Za-z0-9_:-]{1,300}$/;
 
 const fail = (status: number, error: ErrorKey) => Response.json({ error }, { status });
 

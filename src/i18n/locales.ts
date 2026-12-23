@@ -6,6 +6,9 @@ export const isLocale = (v: string | undefined): v is Locale => (LOCALES as read
 export const dirOf = (l: Locale) => (l === "ur" ? "rtl" : "ltr");
 // Each language's name in itself, for the switcher.
 export const LANGUAGE_NAMES: Record<Locale, string> = { en: "English", ur: "اردو" };
+// Whether a name is written the way the language is.
+// ponytail: tells the language by its script, enough for English and Urdu; not for two languages sharing a script.
+export const inScriptOf = (name: string, lang: string) => /\p{Script=Arabic}/u.test(name) === (lang === "ur");
 
 // Rupee amounts use lakh grouping (1,00,000) in every language; Pakistani readers expect Latin digits.
 export const num = (n: number) => Math.round(n).toLocaleString("en-IN");

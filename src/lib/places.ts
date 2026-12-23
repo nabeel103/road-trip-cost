@@ -2,6 +2,8 @@
 // server. A session token groups one search + one details call into a single billed session. Details carry the
 // place's country code, which sets the trip's currency and prices. Names come in the visitor's language (lang).
 import type { Place } from "./data.ts";
+import { inScriptOf } from "../i18n/locales.ts";
+import { samplePlace, samplesOn, searchSamples } from "./samplePlaces.ts";
 
 export type Suggestion = { id: string; main: string; secondary: string };
 export class PlacesError extends Error {}
@@ -25,6 +27,7 @@ async function google(path: string, init: RequestInit & { fieldMask?: string } =
 }
 
 export async function searchPlaces(q: string, session: string, lang: string): Promise<Suggestion[]> {
+  if (samplesOn()) return searchSamples(q, lang); // development without a key
   const data = await google("places:autocomplete", {
     method: "POST",
     body: JSON.stringify({ input: q, sessionToken: session, languageCode: lang }),
@@ -54,17 +57,19 @@ export async function placeAt(lat: number, lng: number, lang: string): Promise<P
   if (data.status === "ZERO_RESULTS") return null; // the sea, say
   if (data.status !== "OK") throw new PlacesError(`Google Geocoding ${data.status}: ${data.error_message ?? ""}`);
   const parts = (data.results ?? []).flatMap((r) => r.address_components);
-  const area = AREA_TYPES.map((t) => parts.find((p) => p.types.includes(t))).find(Boolean);
+  // One answer can name the same town in both languages: the page's own is preferred.
+  const area = AREA_TYPES.map((t) => parts.filter((p) => p.types.includes(t))).map((a) => a.find((p) => inScriptOf(p.long_name, lang)) ?? a[0]).find(Boolean);
   const cc = parts.find((p) => p.types.includes("country"))?.short_name;
   if (!area) return null;
   return { name: area.long_name, lat, lng, ...(cc && /^[A-Z]{2}$/.test(cc) && { cc }) };
 }
 
 export async function placeDetails(id: string, session: string, lang: string): Promise<Place | null> {
+  if (samplesOn()) return samplePlace(id, lang);
   const q = new URLSearchParams({ sessionToken: session, languageCode: lang });
   const data = await google(`places/${encodeURIComponent(id)}?${q}`, { fieldMask: "displayName,location,addressComponents" });
   if (!data.location) return null;
   type Part = { shortText?: string; types?: string[] };
   const cc = ((data.addressComponents ?? []) as Part[]).find((p) => p.types?.includes("country"))?.shortText;
-  return { name: data.displayName?.text ?? "Selected place", lat: data.location.latitude, lng: data.location.longitude, ...(cc && /^[A-Z]{2}$/.test(cc) && { cc }) };
+  return { name: data.displayName?.text ?? "Selected place", lat: data.location.latitude, lng: data.location.longitude, id, ...(cc && /^[A-Z]{2}$/.test(cc) && { cc }) };
 }

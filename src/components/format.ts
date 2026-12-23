@@ -1,5 +1,5 @@
 // Presentation: builds user-facing text from domain numbers. Logic lives here once; words come from the dictionary (t).
-import { DRIVER_PER_NIGHT, HOME_COUNTRY, currencyOf, type Vehicle } from "@/lib/data.ts";
+import { DRIVER_PER_NIGHT, HOME_COUNTRY, VEHICLES, currencyOf, modelOf, unitOf } from "@/lib/data.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { CostLine, TripResult } from "@/lib/cost.ts";
 import type { TollItem } from "@/lib/tolls.ts";
@@ -14,7 +14,16 @@ export const lakh = (t: Dict, n: number) => (n >= 100000 ? t.lakh((n / 100000).t
 // "2026-12-12" → "12 Dec 2026"
 export const dateLabel = (t: Dict, iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(t.dateLocale, { day: "numeric", month: "short", year: "numeric" });
-export const mileageHint = (t: Dict, v: Vehicle) => (v.id === "other" ? t.mileageHintOther : t.mileageHint(t.vehicles[v.id].name, t.kmPerL(v.mileage)));
+// What to call the vehicle: the model picked, the name the traveller gave their own, else its type.
+export const vehicleLabel = (t: Dict, trip: Pick<TripInput, "vehicle" | "model">) => {
+  const m = modelOf(trip);
+  return m ? t.models[m.id] : (trip.vehicle === "other" && trip.model) || t.vehicles[VEHICLES.find((v) => v.id === trip.vehicle)!.id].name;
+};
+export const mileageHint = (t: Dict, trip: Pick<TripInput, "vehicle" | "model" | "fuel">) => {
+  const typical = modelOf(trip) ?? VEHICLES.find((v) => v.id === trip.vehicle)!;
+  // The usual average is for the usual fuel; on another it says nothing.
+  return trip.vehicle === "other" || unitOf(trip.fuel) !== unitOf(typical.fuel) ? t.mileageHintOther : t.mileageHint(vehicleLabel(t, trip), t.kmPerL(typical.mileage));
+};
 
 export const routeLabel = (t: Dict, trip: TripInput) => [trip.from, ...trip.stops, trip.to].map((p) => p.name).join(t.routeJoin);
 export const roadLabel = (t: Dict, road: string | null, roadName: string | null) =>
@@ -30,7 +39,7 @@ export const costLabel = (t: Dict, line: CostLine, trip: TripInput) => (line.cat
 
 export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInput, tollNames: string[]): string {
   switch (line.category) {
-    case "fuel": return t.cost.fuel(t.km(r.km), t.litres(Math.round(r.litres)), t.rs(r.fuelPrice), r.fuelFactor > 1 ? Math.round((r.fuelFactor - 1) * 100) : 0);
+    case "fuel": return t.cost.fuel(t.km(r.km), t.litres(Math.round(r.litres), unitOf(trip.fuel)), t.rs(r.fuelPrice), r.fuelFactor > 1 ? Math.round((r.fuelFactor - 1) * 100) : 0);
     case "toll": return tollNames.length ? [...new Set(tollNames)].join(t.listSep) : t.cost.noTolls;
     case "food": return t.cost.food(t.people(trip.travellers), t.days(r.days), t.rs(r.rates.foodPerPersonDay));
     case "stay": return trip.nights ? t.cost.stay(t.nights(trip.nights), t.rooms(r.rooms), t.rs(r.rates.roomPerNight)) + (r.peakSeason ? t.cost.peak : "") : t.cost.dayTrip;

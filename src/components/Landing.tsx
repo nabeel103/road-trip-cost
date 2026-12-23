@@ -1,7 +1,7 @@
 "use client";
 import { LIMITS, NO_PLACE, hasPlace, type Place } from "@/lib/data.ts";
 import { fromQuery, parseTripInput, type TripInput } from "@/lib/input.ts";
-import { useT } from "@/i18n/I18n.tsx";
+import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { Button, Icon, radioKeys } from "./ui";
 import { PlaceInput } from "./PlaceInput";
 import { roadLabel, routeLabel, tForQuery } from "./format";
@@ -73,7 +73,7 @@ export function LandingForm({ trip, update, start, roads, pick, setPick, editing
 // Trips worked out before on this device: one tap reopens the estimate.
 export function LandingExtras() {
   const t = useT();
-  const recent = useRecentTrips();
+  const recent = useRecentTrips(useLocale());
   // Rebuilt from the saved link, so the joining words ("to", "سے") are in this page's language.
   const recentLabel = (q: string) => { const p = parseTripInput(fromQuery(new URLSearchParams(q))); return p.ok ? routeLabel(t, p.input) : null; };
   if (!recent.length) return null;
@@ -84,7 +84,7 @@ export function LandingExtras() {
         {recent.map((r) => (
           <a key={r.q} href={`?${r.q}`} className="rounded-2xl border border-line bg-raised p-4 flex flex-col gap-1 no-underline text-ink hover:border-brand transition">
             <span className="font-semibold">{recentLabel(r.q) ?? r.label}</span>
-            <span className="text-sm text-muted tabular">{t.each(tForQuery(t, r.q).rs(r.perPerson))}</span>
+            {r.perPerson != null && <span className="text-sm text-muted tabular">{t.each(tForQuery(t, r.q).rs(r.perPerson))}</span>}
           </a>
         ))}
       </div>

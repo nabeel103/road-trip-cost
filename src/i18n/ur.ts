@@ -3,6 +3,7 @@ import { LIMITS } from "@/lib/data.ts";
 import type { Dict } from "./en.ts";
 import { num } from "./locales.ts";
 
+const UNIT = { L: "لیٹر", kg: "کلوگرام", kWh: "یونٹ" };
 const L = LIMITS;
 const rs = (n: number) => `${num(n)} روپے`;
 const nights = (n: number) => `${n} ${n === 1 ? "رات" : "راتیں"}`;
@@ -26,9 +27,9 @@ export const ur: Dict = {
   rs,
   lakh: (x) => `≈ ${x} لاکھ`,
   km: (n) => `${num(n)} کلومیٹر`,
-  kmPerL: (n) => `${n} کلومیٹر فی لیٹر`,
+  kmPerL: (n, unit = "L") => `${n} کلومیٹر فی ${UNIT[unit]}`,
   perLitre: (price) => `${price} فی لیٹر`,
-  litres: (n) => `${n} لیٹر`,
+  litres: (n, unit = "L") => `${n} ${UNIT[unit]}`,
   duration: (m) => (m < 60 ? `${m} منٹ` : `${Math.floor(m / 60)} گھنٹے${m % 60 ? ` ${m % 60} منٹ` : ""}`),
   people,
   days,
@@ -41,13 +42,20 @@ export const ur: Dict = {
   mainRoute: "مرکزی راستہ",
   roads: { "N-5": "جی ٹی روڈ (N-5)" },
 
-  fuels: { petrol: "پیٹرول", diesel: "ڈیزل" },
+  fuels: { petrol: "پیٹرول", diesel: "ڈیزل", hioctane: "ہائی آکٹین", cng: "سی این جی", electric: "بجلی" },
   vehicles: {
     small: { name: "چھوٹی گاڑی", examples: "آلٹو، کلٹس، ویگن آر" },
     sedan: { name: "فیملی سیڈان", examples: "کرولا، سوک، سٹی" },
     suv: { name: "ایس یو وی یا فور بائی فور", examples: "فورچونر، پراڈو، ہائلکس" },
     van: { name: "وین یا ویگن", examples: "ہائی ایس، بولان" },
-    other: { name: "کوئی اور", examples: "اس کا ایندھن اور ایوریج خود لکھیں" },
+    other: { name: "دوسری گاڑی شامل کریں", examples: "اس کے ایندھن کی قسم اور ایوریج بتائیں" },
+  },
+  models: {
+    alto: "سوزوکی آلٹو", cultus: "سوزوکی کلٹس", wagonr: "سوزوکی ویگن آر", swift: "سوزوکی سوئفٹ",
+    corolla: "ٹویوٹا کرولا", yaris: "ٹویوٹا یارس", city: "ہونڈا سٹی", civic: "ہونڈا سوک",
+    fortuner: "ٹویوٹا فورچونر", hilux: "ٹویوٹا ہائلکس", prado: "ٹویوٹا پراڈو", sportage: "کِیا اسپورٹیج", tucson: "ہنڈائی ٹوسان",
+    h6: "ہیول ایچ 6 ہائبرڈ", cross: "کرولا کراس ہائبرڈ",
+    hiace: "ٹویوٹا ہائی ایس", karvaan: "چنگان کاروان", every: "سوزوکی ایوری", bolan: "سوزوکی بولان",
   },
   mileageHintOther: "اپنی گاڑی کا مینوئل یا ٹرپ میٹر دیکھیں",
   mileageHint: (vehicle, kmPerL) => `عام ${vehicle}: ${kmPerL}`,
@@ -100,7 +108,11 @@ export const ur: Dict = {
     },
     drive: {
       title: "آپ کس سواری پر جا رہے ہیں؟",
-      hint: "قریب ترین انتخاب کریں۔ ایندھن اور ایوریج نیچے درست کر سکتے ہیں۔",
+      hint: "قسم چنیں، پھر فہرست میں ہو تو اپنا ماڈل۔",
+      model: "کون سا ماڈل؟",
+      name: "گاڑی کا نام",
+      namePlaceholder: "مثلاً سوزوکی مہران",
+      tollNote: "ٹول کار کے ریٹ پر گنے جاتے ہیں۔ ویگن یا ہائی ایس کے لیے \"وین یا ویگن\" چنیں۔",
       adjust: "ایندھن اور کرایہ درست کریں",
       adjustFuel: "ایندھن درست کریں",
       vehicle: "سواری",
@@ -115,7 +127,7 @@ export const ur: Dict = {
       per100: (kmPerL) => [`${kmPerL} پر، ہر 100 کلومیٹر کا ایندھن تقریباً `, "۔"],
       priceFrom: (source, date) => `قیمت ${source} سے، ${date}۔`,
       fuelPrice: "ایندھن کی قیمت",
-      fuelPriceSub: "فی لیٹر، جہاں سے آپ ایندھن ڈلواتے ہیں",
+      fuelPriceSub: (unit) => `فی ${UNIT[unit]}، ${unit === "kWh" ? "جہاں آپ چارج کرتے ہیں" : "جہاں سے آپ ایندھن ڈلواتے ہیں"}`,
       journey: "سفر",
       return: "آنا جانا",
       returnSub: "دونوں طرف کا ایندھن اور ٹول",
@@ -165,8 +177,8 @@ export const ur: Dict = {
     stops: `زیادہ سے زیادہ ${L.stops.max} پڑاؤ شامل کریں۔`,
     trip: "سفر آنا جانا یا صرف جانا ہونا چاہیے۔",
     vehicle: "سواری منتخب کریں۔",
-    fuel: "ایندھن پیٹرول یا ڈیزل ہونا چاہیے۔",
-    mileage: `ایوریج ${L.mileage.min} سے ${L.mileage.max} کلومیٹر فی لیٹر کے درمیان ہونی چاہیے۔`,
+    fuel: "ایندھن کی قسم چنیں۔",
+    mileage: `ایوریج ${L.mileage.min} سے ${L.mileage.max} کلومیٹر فی لیٹر، کلوگرام یا یونٹ کے درمیان ہونی چاہیے۔`,
     travellers: `مسافر ${L.travellers.min} سے ${L.travellers.max} کے درمیان ہونے چاہییں۔`,
     nights: `راتیں ${L.nights.min} سے ${L.nights.max} کے درمیان ہونی چاہییں۔`,
     rooms: `کمرے ${L.rooms.min} سے ${L.rooms.max} کے درمیان ہونے چاہییں۔`,
@@ -174,7 +186,7 @@ export const ur: Dict = {
     style: "سفر کا انداز منتخب کریں۔",
     roomRate: "ہوٹل کا کرایہ فی کمرا فی رات لکھیں۔",
     food: "کھانے کا بجٹ فی کس روزانہ لکھیں۔",
-    fuelPriceIn: "ایندھن کی قیمت فی لیٹر لکھیں۔",
+    fuelPriceIn: "اس ایندھن کی قیمت لکھیں جو آپ دیتے ہیں۔",
     country: "سفر کا ملک درست نہیں۔ روانگی کی جگہ دوبارہ چنیں۔",
     extra: "دیگر اخراجات ایک عدد میں لکھیں۔",
     hire: "اپنی یا کرائے کی گاڑی چنیں۔ کرائے کے ریٹ صرف پاکستان کے سفر کے لیے ہیں۔",
@@ -233,7 +245,7 @@ export const ur: Dict = {
     undo: "واپس کریں",
     fineTune: "مزید درست کریں",
     fineTuneSub: "اپنی گاڑی اور ہوٹل کے مطابق کریں۔ کل رقم ساتھ ساتھ بدلے گی۔",
-    yourAverage: "آپ کی گاڑی کی ایوریج",
+    yourAverage: "آپ کی ایوریج",
     hotelPrice: "ہوٹل کا کرایہ",
     perRoomNight: "فی کمرا فی رات",
     aNight: (amount) => `${amount} فی رات`,

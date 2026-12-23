@@ -1,6 +1,6 @@
 // English text. Its shape is the Dict type: every other language must fill in the same keys.
 // Numbers and limits come from src/lib/data.ts, never typed in here.
-import { LIMITS, type StyleId, type VehicleId, type FuelType } from "@/lib/data.ts";
+import { LIMITS, type StyleId, type VehicleId, type FuelType, type FuelUnit, type ModelId } from "@/lib/data.ts";
 import type { ErrorKey } from "@/lib/input.ts";
 import type { Category, Trust } from "@/lib/cost.ts";
 import { num } from "./locales.ts";
@@ -28,9 +28,9 @@ export const en = {
   rs,
   lakh: (x: string) => `≈ ${x} lakh`,
   km: (n: number) => `${num(n)} km`,
-  kmPerL: (n: number) => `${n} km/L`,
+  kmPerL: (n: number, unit: FuelUnit = "L") => `${n} km/${unit}`,
   perLitre: (price: string) => `${price}/L`,
-  litres: (n: number) => `${n} L`,
+  litres: (n: number, unit: FuelUnit = "L") => `${n} ${unit}`,
   duration: (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`),
   people: (n: number) => plural(n, "person", "people"),
   days: (n: number) => plural(n, "day"),
@@ -44,14 +44,21 @@ export const en = {
   // Everyday names for roads that have no toll_roads row (motorways use their own name).
   roads: { "N-5": "GT Road (N-5)" } as Record<string, string>,
 
-  fuels: { petrol: "Petrol", diesel: "Diesel" } satisfies Record<FuelType, string>,
+  fuels: { petrol: "Petrol", diesel: "Diesel", hioctane: "Hi-octane", cng: "CNG", electric: "Electric" } satisfies Record<FuelType, string>,
   vehicles: {
     small: { name: "Small car", examples: "Alto, Cultus, WagonR" },
     sedan: { name: "Family sedan", examples: "Corolla, Civic, City" },
     suv: { name: "SUV or 4x4", examples: "Fortuner, Prado, Hilux" },
     van: { name: "Van or wagon", examples: "Hiace, Bolan" },
-    other: { name: "Something else", examples: "Set its fuel and average" },
+    other: { name: "Add another vehicle", examples: "Set its fuel type and average" },
   } satisfies Record<VehicleId, { name: string; examples: string }>,
+  models: {
+    alto: "Suzuki Alto", cultus: "Suzuki Cultus", wagonr: "Suzuki WagonR", swift: "Suzuki Swift",
+    corolla: "Toyota Corolla", yaris: "Toyota Yaris", city: "Honda City", civic: "Honda Civic",
+    fortuner: "Toyota Fortuner", hilux: "Toyota Hilux", prado: "Toyota Prado", sportage: "Kia Sportage", tucson: "Hyundai Tucson",
+    h6: "Haval H6 Hybrid", cross: "Corolla Cross Hybrid",
+    hiace: "Toyota Hiace", karvaan: "Changan Karvaan", every: "Suzuki Every", bolan: "Suzuki Bolan",
+  } satisfies Record<ModelId, string>,
   mileageHintOther: "Check your car's manual or trip meter",
   mileageHint: (vehicle: string, kmPerL: string) => `Typical ${vehicle.toLowerCase()}: ${kmPerL}`,
   styles: { eco: "Economy", std: "Standard", cmf: "Comfort" } satisfies Record<StyleId, string>,
@@ -103,7 +110,11 @@ export const en = {
     },
     drive: {
       title: "How are you travelling?",
-      hint: "Pick the closest match. You can adjust its fuel below.",
+      hint: "Pick a type, then your model if it is listed.",
+      model: "Which model?",
+      name: "Vehicle name",
+      namePlaceholder: "For example, Suzuki Mehran",
+      tollNote: "Tolls are counted at the car rate. For a wagon or Hiace, choose Van or wagon.",
       adjust: "Adjust fuel and hire",
       adjustFuel: "Adjust fuel",
       vehicle: "Vehicle",
@@ -118,7 +129,7 @@ export const en = {
       per100: (kmPerL: string) => [`At ${kmPerL}, fuel costs about `, " per 100 km."] as [string, string], // cost goes between
       priceFrom: (source: string, date: string) => `Price from ${source}, ${date}.`,
       fuelPrice: "Fuel price",
-      fuelPriceSub: "Per litre, where you fill up",
+      fuelPriceSub: (unit: FuelUnit) => ({ L: "Per litre, where you fill up", kg: "Per kg, where you fill up", kWh: "Per kWh (unit), where you charge" })[unit],
       journey: "Journey",
       return: "Return trip",
       returnSub: "Fuel and tolls both ways",
@@ -168,8 +179,8 @@ export const en = {
     stops: `Add up to ${L.stops.max} stops.`,
     trip: "Journey must be return or one way.",
     vehicle: "Choose a vehicle.",
-    fuel: "Fuel must be petrol or diesel.",
-    mileage: `Fuel average must be between ${L.mileage.min} and ${L.mileage.max} km per litre.`,
+    fuel: "Choose a fuel type.",
+    mileage: `Fuel average must be between ${L.mileage.min} and ${L.mileage.max} km per litre, kg or kWh.`,
     travellers: `Travellers must be between ${L.travellers.min} and ${L.travellers.max}.`,
     nights: `Nights must be between ${L.nights.min} and ${L.nights.max}.`,
     rooms: `Rooms must be between ${L.rooms.min} and ${L.rooms.max}.`,
@@ -177,7 +188,7 @@ export const en = {
     style: "Choose a trip style.",
     roomRate: "Enter the hotel price per room per night.",
     food: "Enter the food budget per person per day.",
-    fuelPriceIn: "Enter the fuel price per litre.",
+    fuelPriceIn: "Enter the price you pay for this fuel.",
     country: "The trip's country is not valid. Choose the start again.",
     extra: "Other costs must be a number.",
     hire: "Choose your own vehicle or a hired one. Hire rates are for trips in Pakistan only.",
@@ -236,7 +247,7 @@ export const en = {
     undo: "Undo",
     fineTune: "Fine-tune",
     fineTuneSub: "Match your car and hotel. The total updates as you change them.",
-    yourAverage: "Your car's fuel average",
+    yourAverage: "Your fuel average",
     hotelPrice: "Hotel price",
     perRoomNight: "Per room per night",
     aNight: (amount: string) => `${amount} a night`,

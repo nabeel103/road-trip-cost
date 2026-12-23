@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { VEHICLES, LIMITS, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
+import { VEHICLES, LIMITS, holdsFuelPrice, unitOf, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
 import { closedPasses, tripStops } from "@/lib/trip.ts";
 import { groupTolls, tollsIncomplete } from "@/lib/tolls.ts";
 import { waysToSave, type Saving } from "@/lib/savings.ts";
@@ -9,9 +9,9 @@ import type { RouteOption, TripPlan } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { BreakdownBar, Button, CostRow, Icon, Notice, NumberField, Slider, Stepper, TotalCard, TrustBadge, radioKeys } from "./ui";
 import { RouteMap } from "./RouteMap";
-import { MonthPicker, OwnPrices } from "./Questions";
+import { FuelPriceField, averageMax, MonthPicker, OwnPrices } from "./Questions";
 import { track } from "./track";
-import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, tollDetail, tollName } from "./format";
+import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, tollDetail, tollName, vehicleLabel } from "./format";
 
 const TOP_COSTS = 3;
 type Edit = (p: Partial<TripInput>, o?: { save?: boolean }) => void;
@@ -167,7 +167,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
   const legs = trip.trip === "return" ? 2 : 1;
   // Each answer in the summary and the question it belongs to.
   const answers: [string, number][] = [
-    [t.people(trip.travellers), 0], [t.vehicles[vehicle.id].name, 1],
+    [t.people(trip.travellers), 0], [vehicleLabel(t, trip), 1],
     [legs === 2 ? t.questions.drive.return : t.questions.drive.oneway, 1], [t.nightsLabel(trip.nights), 2],
   ];
   const { share, copy, copied } = useShare(r.shareTitle, r.shareText(route, t.rs(result.total), t.rs(result.perPerson), trip.travellers));
@@ -225,12 +225,13 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
           <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-3">
             <h2 className="text-lg font-semibold m-0">{r.fineTune}</h2>
             <p className="text-sm text-muted m-0">{r.fineTuneSub}</p>
-            <Slider label={r.yourAverage} sub={mileageHint(t, vehicle)}
-              value={trip.mileage} min={LIMITS.mileage.min} max={LIMITS.mileage.max} step={LIMITS.mileage.step} format={t.kmPerL}
+            <Slider label={r.yourAverage} sub={mileageHint(t, trip)}
+              value={trip.mileage} min={LIMITS.mileage.min} max={averageMax(trip)} step={LIMITS.mileage.step} format={(n) => t.kmPerL(n, unitOf(trip.fuel))}
               onChange={(n) => edit({ mileage: n }, { save: false })} onCommit={(n) => edit({ mileage: n })} />
             {/* Our own prices: a slider over the typical range. Elsewhere: the traveller's prices, never cleared here
                 (an empty one would fall back to our rupee figures). */}
             {!local && <OwnPrices trip={trip} update={(p) => { if (Object.values(p).every((v) => v != null)) edit(p); }} />}
+            {local && !holdsFuelPrice(trip.country, trip.fuel) && <FuelPriceField trip={trip} update={(p) => { if (p.fuelPrice != null) edit(p); }} />}
             {trip.nights > 0 && (
               <>
                 {local && (

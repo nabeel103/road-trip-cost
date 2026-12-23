@@ -7,7 +7,9 @@ import { resampleLine } from "./polyline.ts";
 
 // toll: the provider's toll estimate, asked for only where we hold no toll data of our own (see needsRouteTolls).
 // hillShare: 0–1, how much of the road climbs or drops through hills (src/lib/elevation.ts); missing = none.
-export type RouteData = { km: number; minutes: number; line: LatLng[]; steps: RouteStep[]; toll?: RouteToll; hillShare?: number };
+// name: the provider's own name for the road ("A9"), given only outside the home country, whose road numbers we read.
+export type RouteData = { km: number; minutes: number; line: LatLng[]; steps: RouteStep[]; toll?: RouteToll; hillShare?: number; name?: string };
+export const roadOf = (r: Pick<RouteData, "steps" | "name">) => r.name || mainRoad(r.steps);
 export const needsRouteTolls = (input: TripInput) => !hasLocalData(input.country);
 // passes: seasonal mountain passes on the road (SEASONAL_PASSES ids); the result warns for the month chosen.
 // line: the outward road, thinned to MAP_POINTS, so the map draws exactly the road that was priced.
@@ -82,7 +84,7 @@ export function planTrip(input: TripInput, routes: RouteData[], ref: RefData, hi
     const back = reverseRoute(r);
     const tolls = !local ? routeTolls(r.toll, isReturn ? 2 : 1, currencyOf(input.country))
       : isReturn ? mergeTolls(toll(r.line, r.steps), toll(back.line, back.steps)) : toll(r.line, r.steps);
-    const road = mainRoad(r.steps);
+    const road = roadOf(r);
     return {
       road,
       roadName: ref.roads.find((x) => x.ref === road)?.name ?? null,
