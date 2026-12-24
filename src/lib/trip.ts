@@ -3,18 +3,21 @@ import { VEHICLES, HILL_FUEL_FACTOR, SEASONAL_PASSES, PASS_RADIUS_KM, currencyOf
 import { toQuery, type TripInput } from "./input.ts";
 import { computeTolls, mainRoad, mergeTolls, routeTolls, type LatLng, type RouteStep, type RouteToll, type TollResult } from "./tolls.ts";
 import { computeTrip, type TripResult } from "./cost.ts";
+import type { Town } from "./places.ts";
 import { resampleLine } from "./polyline.ts";
 
 // toll: the provider's toll estimate, asked for only where we hold no toll data of our own (see needsRouteTolls).
 // hillShare: 0–1, how much of the road climbs or drops through hills (src/lib/elevation.ts); missing = none.
 // name: the provider's own name for the road ("A9"), given only outside the home country, whose road numbers we read.
-export type RouteData = { km: number; minutes: number; line: LatLng[]; steps: RouteStep[]; toll?: RouteToll; hillShare?: number; name?: string };
+// towns: for each place in driving order, the town the road was measured to because the place itself has none.
+export type RouteData = { km: number; minutes: number; line: LatLng[]; steps: RouteStep[]; toll?: RouteToll; hillShare?: number; name?: string; towns?: (Town["names"] | null)[] };
 export const roadOf = (r: Pick<RouteData, "steps" | "name">) => r.name || mainRoad(r.steps);
 export const needsRouteTolls = (input: TripInput) => !hasLocalData(input.country);
 // passes: seasonal mountain passes on the road (SEASONAL_PASSES ids); the result warns for the month chosen.
 // line: the outward road, thinned to MAP_POINTS, so the map draws exactly the road that was priced.
 export type RouteOption = { road: string | null; roadName: string | null; minutes: number; line: LatLng[]; tolls: TollResult; passes: string[]; result: TripResult };
-export type TripPlan = { input: TripInput; places: string[]; options: RouteOption[] };
+// towns: as in RouteData, the same for every road.
+export type TripPlan = { input: TripInput; places: string[]; options: RouteOption[]; towns?: RouteData["towns"] };
 const MAP_POINTS = 400;
 
 // The road picked, as the share link carries it: its number, or its place in the list when that is not unique.
@@ -104,7 +107,7 @@ export function planTrip(input: TripInput, routes: RouteData[], ref: RefData, hi
     };
   });
 
-  return { input, places: places.map((c) => c.name), options };
+  return { input, places: places.map((c) => c.name), options, towns: routes[0]?.towns };
 }
 
 // The road for the background scene: thinned to n points evenly spaced along it, and how far along it (0–1) each

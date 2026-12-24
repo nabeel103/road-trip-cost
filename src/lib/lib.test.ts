@@ -526,6 +526,29 @@ test("getRoutes: no road between the places is told apart from a service that fa
   }
 });
 
+test("getRoutes: a place with no road at its point is measured to the nearest town that has one", async () => {
+  const realFetch = globalThis.fetch, realKey = process.env.GOOGLE_MAPS_API_KEY;
+  process.env.GOOGLE_MAPS_API_KEY = "test";
+  const OFF = 36.41, TOWN = 36.33; // Hunza's point, Karimabad
+  try {
+    globalThis.fetch = async (url, init) => {
+      const u = String(url), body = init?.body ? JSON.parse(String(init.body)) : {};
+      const latOf = (w: { location: { latLng: { latitude: number } } }) => w.location.latLng.latitude;
+      const place = (id: string, latitude: number) => ({ id, displayName: { text: body.languageCode === "ur" ? "کریم آباد" : id }, location: { latitude, longitude: 74.66 } });
+      if (u.includes("searchNearby")) return Response.json({ places: [place("Hunza Nagar", OFF), place("Karimabad", TOWN)] });
+      if (u.includes("computeRouteMatrix")) return Response.json(body.destinations.map((d: { waypoint: Parameters<typeof latOf>[0] }, destinationIndex: number) => ({ originIndex: 0, destinationIndex, condition: latOf(d.waypoint) === OFF ? "ROUTE_NOT_FOUND" : "ROUTE_EXISTS" })));
+      if (u.includes("computeRoutes")) return Response.json(latOf(body.destination) === OFF ? {} : { routes: [{ distanceMeters: 571000, duration: "36000s", polyline: { encodedPolyline: "_p~iF~ps|U_ulLnnqC" }, legs: [{ steps: [] }] }] });
+      return Response.json({});
+    };
+    const [r] = await getRoutes([[33.7, 73.04], [34.33, 73.2], [OFF, 74.55]], true);
+    assert.equal(r.km, 571);
+    assert.deepEqual(r.towns, [null, null, { en: "Karimabad", ur: "کریم آباد" }]);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (realKey === undefined) delete process.env.GOOGLE_MAPS_API_KEY; else process.env.GOOGLE_MAPS_API_KEY = realKey;
+  }
+});
+
 test("exactFirst: the place named exactly as typed leads, the rest keep their order", () => {
   const list = (...names: string[]) => names.map((main) => ({ id: main, main, secondary: "" }));
   assert.deepEqual(exactFirst(list("مریوان", "مری", "مریدکے"), "مری ").map((s) => s.main), ["مری", "مریوان", "مریدکے"]);

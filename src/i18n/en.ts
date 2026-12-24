@@ -225,6 +225,8 @@ export const en = {
     missingTitle: "Tolls may be incomplete on this route",
     missingBody: (roads: string) => `We don't have toll rates for ${roads} yet, so they are not in the total.`,
     noFareBody: (roads: string, vehicle: string) => `We know the tolls on ${roads} but not the rate for a ${vehicle.toLowerCase()} yet, so they are not in the total.`,
+    townTitle: (place: string) => `No road found right at ${place}`,
+    townBody: (town: string) => `Distance and cost are measured to ${town}, the nearest town we could route to. For another spot, edit the route and pick a town by name.`,
     unknownTollsTitle: "Tolls are not included",
     unknownTollsBody: "We have no toll prices for this route. If it has tolls, add them under Other costs.",
     staleFuelTitle: "The fuel price may be out of date",

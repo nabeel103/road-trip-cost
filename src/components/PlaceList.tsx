@@ -20,9 +20,11 @@ export function PlaceList({ trip, update }: { trip: TripInput; update: (p: Parti
   const list = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [said, setSaid] = useState("");
-  // A search box keeps its own text, so after a move every box starts again from the place now in its row.
+  // A search box keeps its own text, so after a move or a removal every box starts again from the place now in its
+  // row. Adding a stop leaves the boxes alone: one may still be waiting for its place.
   const [moves, setMoves] = useState(0);
-  const boxKey = (i: number) => `${moves}/${i === 0 ? "from" : i === last ? "to" : `${i}/${last}`}`;
+  // The destination's row stays the same row when a stop is added above it.
+  const rowKey = (i: number) => (i === 0 ? "from" : i === last ? "to" : i);
 
   const move = (i: number, to: number) => {
     if (to === i || to < 0 || to > last) return false;
@@ -73,17 +75,17 @@ export function PlaceList({ trip, update }: { trip: TripInput; update: (p: Parti
     <div className="flex flex-col gap-2">
       <ol ref={list} aria-label={t.landing.places} className="m-0 flex list-none flex-col gap-3 p-0">
         {places.map((p, i) => (
-          <li key={i} style={drag ? { transform: `translateY(${shift(i)}px)` } : undefined}
+          <li key={rowKey(i)} style={drag ? { transform: `translateY(${shift(i)}px)` } : undefined}
             className={`flex items-end gap-1 rounded-xl ${drag?.i === i ? "relative z-10 bg-raised shadow-card" : drag ? "transition-transform motion-reduce:transition-none" : ""}`}>
             <button type="button" data-handle aria-label={t.landing.move(label(i))} title={t.landing.moveHint}
               onPointerDown={take(i)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={() => setDrag(null)} onKeyDown={onKey(i)}
               className={`-ms-3 grid h-13 w-11 flex-none touch-none select-none place-items-center rounded-xl text-muted hover:bg-sunken ${drag?.i === i ? "cursor-grabbing" : "cursor-grab"}`}>
               <Icon name="grip" />
             </button>
-            <PlaceInput key={boxKey(i)} label={label(slot(i))} value={p} onChange={(next) => set(i, next)} />
+            <PlaceInput key={moves} label={label(slot(i))} value={p} onChange={(next) => set(i, next)} />
             {i > 0 && i < last && (
               <button type="button" className="grid h-13 w-11 flex-none place-items-center rounded-xl text-muted hover:bg-sunken" aria-label={t.landing.removeStop(i)}
-                onClick={() => update({ stops: trip.stops.filter((_, j) => j !== i - 1) })}>
+                onClick={() => { update({ stops: trip.stops.filter((_, j) => j !== i - 1) }); setMoves((n) => n + 1); }}>
                 <Icon name="close" />
               </button>
             )}

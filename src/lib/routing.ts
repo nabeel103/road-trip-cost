@@ -4,6 +4,7 @@ import { decodePolyline } from "./polyline.ts";
 import { MOTORWAY_VIAS, MOTORWAY_DETOUR, kmBetween } from "./data.ts";
 import { getJSON, setJSON } from "./store.ts";
 import { hillShare } from "./elevation.ts";
+import { townsNear, type Town } from "./places.ts";
 import type { RouteData as Route } from "./trip.ts";
 
 const CACHE_TTL_SEC = 7 * 24 * 3600; // roads rarely change; a week keeps routing bills down
@@ -29,9 +30,16 @@ export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[
     throw new RoutingError("no routing key");
   }
   const fetchRoutes = (p: LatLng[]) => (google ? viaGoogle(p, google, tolls) : ors ? viaOrs(p, ors) : viaOsrm(p));
+  const options = async (p: LatLng[]) => (tolls ? await fetchRoutes(p) : await withMotorwayOption(p, await fetchRoutes(p), fetchRoutes));
   let routes: Route[];
   try {
-    routes = tolls ? await fetchRoutes(points) : await withMotorwayOption(points, await fetchRoutes(points), fetchRoutes);
+    try {
+      routes = await options(points);
+    } catch (e) {
+      const near = e instanceof NoRouteError && google ? await ontoRoads(points, google) : null;
+      if (!near) throw e;
+      routes = (await options(near.points)).map((r) => ({ ...r, towns: near.towns }));
+    }
   } catch (e) {
     throw e instanceof RoutingError ? e : new RoutingError(e instanceof Error ? e.message : String(e));
   }
@@ -39,6 +47,52 @@ export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[
   routes = await Promise.all(routes.map(async (r) => ({ ...r, hillShare: await hillShare(r.line, r.km) })));
   await setJSON(key, routes, CACHE_TTL_SEC);
   return routes;
+}
+
+// A place can be a point with no road: Google puts "Hunza" and "Swat" on mountainsides. Each such place is moved to
+// the nearest town that can be driven to. towns: the town used for each point, null where the place itself is fine.
+// null: nothing to move (the places are fine, but no road joins them), or the look-up failed.
+async function ontoRoads(points: LatLng[], key: string): Promise<{ points: LatLng[]; towns: (Town["names"] | null)[] } | null> {
+  const at = (t: Town): LatLng => [t.lat, t.lng];
+  const out = [...points], towns: (Town["names"] | null)[] = points.map(() => null);
+  const near = (i: number) => townsNear(...points[i]);
+  const moveTo = (i: number, t: Town) => { out[i] = at(t); towns[i] = t.names; };
+  try {
+    for (let i = 1; i < points.length; i++) {
+      if (await firstJoined([out[i - 1]], [points[i]], key)) continue;
+      const here = await near(i);
+      const hit = await firstJoined([out[i - 1]], here.map(at), key);
+      if (hit) { moveTo(i, here[hit[1]]); continue; }
+      if (i > 1) return null; // the place before is on a road already
+      // The start may be the one without a road, or both ends.
+      const start = await near(0);
+      const both = await firstJoined(start.map(at), [points[1], ...here.map(at)], key);
+      if (!both) return null;
+      moveTo(0, start[both[0]]);
+      if (both[1] > 0) moveTo(1, here[both[1] - 1]);
+    }
+  } catch (e) {
+    console.error("nearest town look-up failed", e);
+    return null;
+  }
+  return towns.some(Boolean) ? { points: out, towns } : null;
+}
+
+// The first pair joined by a road, as [index in from, index in to]: the earliest in both lists together. null = none.
+async function firstJoined(from: LatLng[], to: LatLng[], key: string): Promise<[number, number] | null> {
+  if (!from.length || !to.length) return null;
+  const res = await fetch("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "originIndex,destinationIndex,condition" },
+    body: JSON.stringify({ origins: from.map((p) => ({ waypoint: waypoint(p) })), destinations: to.map((p) => ({ waypoint: waypoint(p) })), travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE" }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`Google Route Matrix ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const cells = await res.json();
+  if (!Array.isArray(cells)) return null;
+  const pairs = (cells as { originIndex?: number; destinationIndex?: number; condition?: string }[])
+    .filter((c) => c.condition === "ROUTE_EXISTS").map((c): [number, number] => [c.originIndex ?? 0, c.destinationIndex ?? 0]);
+  return pairs.sort((a, b) => a[0] + a[1] - b[0] - b[1])[0] ?? null;
 }
 
 // Routing services often offer only the shortest road (GT Road, say) for trips most people drive on a motorway.

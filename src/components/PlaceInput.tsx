@@ -30,6 +30,13 @@ export function PlaceInput({ label, value, onChange }: { label: string; value: P
   const session = useRef(""); // created on first search, in the browser (not during prerender)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const inflight = useRef<AbortController>(undefined);
+  const picking = useRef(false); // a place is chosen and its details are on the way: leaving the box is no mistake
+
+  // An answer can come after other places changed: it goes to the list as it is then, not as it was when asked for.
+  const latest = useRef(onChange);
+  useEffect(() => { latest.current = onChange; });
+  // A box taken away (its stop removed, or the places reordered) must not write its answer into another row.
+  useEffect(() => () => { clearTimeout(timer.current); inflight.current?.abort(); }, []);
 
   const api = async (params: Record<string, string>) => {
     inflight.current?.abort();
@@ -58,6 +65,7 @@ export function PlaceInput({ label, value, onChange }: { label: string; value: P
   };
 
   const pick = async (s: Suggestion) => {
+    picking.current = true;
     setOpen(false);
     setText(s.main);
     setUnpicked(false);
@@ -66,11 +74,12 @@ export function PlaceInput({ label, value, onChange }: { label: string; value: P
       const { place } = await api({ id: s.id });
       session.current = newSession(); // a session ends with the details call
       setError(null);
-      onChange(place);
+      latest.current(place);
       setText(place.name);
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
     }
+    picking.current = false;
   };
 
   // The text no longer names the place chosen before, so that place is dropped: the trip never holds a place
@@ -104,7 +113,7 @@ export function PlaceInput({ label, value, onChange }: { label: string; value: P
         onChange={(e) => type(e.target.value)}
         onFocus={(e) => e.target.select()}
         onKeyDown={onKeyDown}
-        onBlur={() => { setOpen(false); setUnpicked(!!text.trim() && !hasPlace(value)); }}
+        onBlur={() => { setOpen(false); setUnpicked(!picking.current && !!text.trim() && !hasPlace(value)); }}
       />
       {open && (
         <ul id={listId} role="listbox" aria-label={t.place.suggestions(label)}

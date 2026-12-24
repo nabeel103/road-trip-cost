@@ -6,7 +6,7 @@ import { groupTolls, tollsIncomplete } from "@/lib/tolls.ts";
 import { waysToSave, type Saving } from "@/lib/savings.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { RouteOption, TripPlan } from "@/lib/trip.ts";
-import { useT } from "@/i18n/I18n.tsx";
+import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { BreakdownBar, Button, CostRow, Icon, Notice, NumberField, Slider, Stepper, TotalCard, TrustBadge, radioKeys } from "./ui";
 import { RouteMap } from "./RouteMap";
 import { FuelPriceField, averageMax, MonthPicker, OwnPrices } from "./Questions";
@@ -157,7 +157,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
   plan: TripPlan; option: RouteOption; pick: number; setPick: (i: number) => void; trip: TripInput;
   edit: Edit; editRoute: () => void; editAnswer: (step: number) => void;
 }) {
-  const t = useT(), r = t.result;
+  const t = useT(), r = t.result, locale = useLocale();
   const [showAll, setShowAll] = useState(false);
   const { result, tolls } = option;
   const vehicle = VEHICLES.find((v) => v.id === trip.vehicle)!;
@@ -204,6 +204,9 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
             <Button variant="secondary" icon="link" onClick={copy}>{copied ? r.copied : r.copy}</Button>
             <span className="basis-full text-xs text-muted">{r.saved}</span>
           </TotalCard>
+          {plan.towns?.map((names, i) => names && (
+            <Notice key={i} tone="warning" title={r.townTitle(plan.places[i])}>{r.townBody(names[locale])}</Notice>
+          ))}
           {tolls.noRoadNames && <Notice tone="warning" title={r.noNamesTitle}>{r.noNamesBody}</Notice>}
           {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
           {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}

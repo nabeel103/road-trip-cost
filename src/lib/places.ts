@@ -2,7 +2,7 @@
 // server. A session token groups one search + one details call into a single billed session. Details carry the
 // place's country code, which sets the trip's currency and prices. Names come in the visitor's language (lang).
 import type { Place } from "./data.ts";
-import { inScriptOf } from "../i18n/locales.ts";
+import { LOCALES, inScriptOf, type Locale } from "../i18n/locales.ts";
 import { samplePlace, samplesOn, searchSamples } from "./samplePlaces.ts";
 
 export type Suggestion = { id: string; main: string; secondary: string };
@@ -45,6 +45,28 @@ export const exactFirst = (found: Suggestion[], q: string): Suggestion[] => {
   const same = (s: Suggestion) => Number(s.main.trim().toLowerCase() === q.trim().toLowerCase());
   return [...found].sort((a, b) => same(b) - same(a)); // stable: Google's order otherwise
 };
+
+// The towns around a point, nearest first, named in every language of the site. For a place whose own point has no
+// road (src/lib/routing.ts): Google puts "Hunza" on a mountainside.
+export type Town = { lat: number; lng: number; names: Record<Locale, string> };
+const TOWNS = { max: 8, radius: 50_000 }; // metres; 50 km is the most Google allows
+export async function townsNear(lat: number, lng: number): Promise<Town[]> {
+  type Found = { id: string; displayName?: { text: string }; location: { latitude: number; longitude: number } };
+  const lists = await Promise.all(LOCALES.map(async (languageCode) => ((await google("places:searchNearby", {
+    method: "POST",
+    fieldMask: "places.id,places.displayName,places.location",
+    body: JSON.stringify({ includedTypes: ["locality"], maxResultCount: TOWNS.max, rankPreference: "DISTANCE", languageCode, locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: TOWNS.radius } } }),
+  })).places ?? []) as Found[]));
+  const seen = new Set<string>(); // Google lists some towns twice
+  return lists[0].flatMap((p) => {
+    const { latitude, longitude } = p.location, spot = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+    if (!p.displayName || seen.has(spot)) return [];
+    seen.add(spot);
+    const own = p.displayName.text;
+    const names = Object.fromEntries(LOCALES.map((l, i) => [l, lists[i].find((x) => x.id === p.id)?.displayName?.text ?? own])) as Record<Locale, string>;
+    return [{ lat: latitude, lng: longitude, names }];
+  });
+}
 
 // A point picked on the map, named after the town or area it is in (Google Geocoding API, same server key).
 // The place keeps the exact point picked; only its name and country come from Google.
