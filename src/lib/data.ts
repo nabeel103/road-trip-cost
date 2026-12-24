@@ -181,8 +181,8 @@ export const PEOPLE_PER_ROOM = 3;
 // The starting answer for rooms; families often share, so the traveller can change it.
 export const suggestedRooms = (travellers: number) => Math.ceil(travellers / PEOPLE_PER_ROOM);
 export const HILL_FUEL_FACTOR = 1.15; // estimate: climbing uses more fuel
-// OGRA revises fuel prices often; a price older than this gets a "may be out of date" warning on the result.
-export const FUEL_STALE_DAYS = 15;
+// OGRA can revise fuel prices every working day (3 days covers a weekend); a price older than this gets a "may be out of date" warning on the result.
+export const FUEL_STALE_DAYS = 3;
 export const daysSince = (iso: string, now = new Date()) => Math.floor((now.getTime() - new Date(`${iso}T00:00:00Z`).getTime()) / 86_400_000);
 
 // Quick picks on the questions screen (labels in src/i18n).
