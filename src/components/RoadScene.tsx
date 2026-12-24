@@ -1,8 +1,8 @@
 "use client";
 // Toy-style 3D road behind every screen but the result.
-// With a route (the real Google road, from /api/route): the road takes the route's shape, stretched to one length
-// so every trip is the same drive, with a straight run before the start and after the destination. Each place
-// stands at its real point along it as a roadside sign; stops and the destination get a few houses. Villages (huts,
+// With a route (the real Google road, from /api/route): the road takes the route's shape, its small kinks smoothed
+// out and stretched to one length so every trip is the same drive, with a straight run before the start and after the destination. Each place
+// stands about where it is along it as a roadside sign; stops and the destination get a few houses. Villages (huts,
 // shops), petrol stations and highway furniture line the way: scenery, not real places.
 // target = progress through the journey (0 = start, 1 = destination); null = wait just short of the start sign.
 // Without a route (intro, nothing picked yet): a winding closed loop the car drives round forever.
@@ -15,6 +15,7 @@ import { useEffect, useRef } from "react";
 import { useT } from "@/i18n/I18n.tsx";
 import type { Scenery } from "@/lib/data.ts";
 import type { LatLng } from "@/lib/tolls.ts";
+import { drive } from "./drive";
 import { bodyOutline, shapeOf, windowPanes, type XY } from "./vehicleShapes";
 
 // line: the road, [lat, lng]; at: how far along it (0–1) each place is; names: the places, in driving order.
@@ -28,6 +29,8 @@ const LOOP_GATES = [0.1, 0.35, 0.6, 0.85];
 const GANTRIES = [0.15, 0.48, 0.85]; // overhead signs naming the destination, clear of the gates
 const STATIONS = [0.22, 0.75]; // petrol stations
 const LOOP_SPEED = 0.012; // laps a second round the loop
+const SMOOTH = { step: 5, passes: 14 }; // road points this far apart, each averaged with its neighbours this often
+const CAM_EASE = 3.2; // how firmly the camera follows, per second
 
 // sky: top and horizon of the backdrop (the horizon is also the fog). greens: tree colours. far: the distant ring.
 type Look = { sky: [string, string]; ground: number; tree: "pine" | "round" | "palm"; trees: number; greens: number[]; hills: [number, number]; far: "snow" | "hill"; farC: number };
@@ -118,9 +121,15 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
       const frac = (x: number) => x - Math.floor(x);
       const norm = (x: number) => (closed ? frac(x) : Math.min(1, Math.max(0, x)));
       const sideways = (x: number) => { const tg = curve.getTangentAt(norm(x)); return new T.Vector3(tg.z, 0, -tg.x).normalize(); };
+      // The road's general direction around x, over a car's length or more: steadier than its direction at one point.
+      const heading = (x: number, span: number) => {
+        const d = curve.getPointAt(norm(x + span / L)).sub(curve.getPointAt(norm(x - span / L)));
+        return d.lengthSq() > 1e-6 ? d.normalize() : curve.getTangentAt(norm(x));
+      };
       // Where the camera wants to be when the car is at x: behind it and to one side, wider on large screens.
       const viewFrom = (x: number, wide: boolean) => {
-        const v = curve.getPointAt(norm(x)).sub(curve.getTangentAt(norm(x)).multiplyScalar(wide ? 13 : 11)).add(sideways(x).multiplyScalar(wide ? 7 : 2));
+        const h = heading(x, 14), side = new T.Vector3(h.z, 0, -h.x);
+        const v = curve.getPointAt(norm(x)).sub(h.multiplyScalar(wide ? 13 : 11)).add(side.multiplyScalar(wide ? 7 : 2));
         return v.setY(wide ? 8 : 5.5);
       };
       const beside = (x: number, off: number) => curve.getPointAt(norm(x)).add(sideways(x).multiplyScalar(off));
@@ -181,8 +190,16 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
         const kept = [pts[0]];
         for (const p of pts.slice(1, -1)) if (p.distanceTo(kept.at(-1)!) >= 4) kept.push(p);
         kept.push(pts.at(-1)!);
-        const head = kept[0].clone().sub(kept[1]).normalize(), tail = kept.at(-1)!.clone().sub(kept.at(-2)!).normalize();
-        return [kept[0].clone().addScaledVector(head, LEAD), ...kept, kept.at(-1)!.clone().addScaledVector(tail, LEAD)];
+        // A real road's bends, shrunk to toy size, are sharp enough to throw the car and camera about: round them off.
+        let even = new T.CatmullRomCurve3(kept, false, "centripetal").getSpacedPoints(Math.max(2, Math.round(ROUTE_LEN / SMOOTH.step)));
+        for (let n = 0; n < SMOOTH.passes; n++) {
+          even = even.map((p, i) => (i === 0 || i === even.length - 1 ? p : p.clone().multiplyScalar(2).add(even[i - 1]).add(even[i + 1]).divideScalar(4)));
+        }
+        const first = even[0], final = even.at(-1)!;
+        const head = first.clone().sub(even[1]).normalize(), tail = final.clone().sub(even.at(-2)!).normalize();
+        const lead = [2 / 3, 1 / 3]; // points along the straight ends too, so the bend into them stays round
+        return [first.clone().addScaledVector(head, LEAD), ...lead.map((x) => first.clone().addScaledVector(head, LEAD * x)), ...even,
+          ...lead.toReversed().map((x) => final.clone().addScaledVector(tail, LEAD * x)), final.clone().addScaledVector(tail, LEAD)];
       };
 
       const buildWorld = () => {
@@ -194,6 +211,7 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
         const pts = roadPoints(rt?.line ?? null);
         closed = !rt || rt.line.length < 2;
         curve = new T.CatmullRomCurve3(pts, closed, "centripetal");
+        curve.arcLengthDivisions = 2000; // the default 200 is too coarse for a long road: the car's speed would pulse
         L = curve.getLength();
         uOf = closed ? (r) => r : (r) => (LEAD + r * (L - 2 * LEAD)) / L;
         const bounds = new T.Box3().setFromPoints(pts);
@@ -230,14 +248,6 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
         };
         ribbon(W, -W, 0, roadM);
         for (const s of [-1, 1]) ribbon(s * (W - 0.3), s * (W - 0.45), 0.02, lineM, true);
-
-        const dashes = Math.floor(L / 1.8);
-        for (let d = 0; d < dashes; d++) {
-          const u = d / dashes, p = curve.getPointAt(u), dash = new T.Mesh(dashG, M(0xf7f4ee));
-          dash.position.set(p.x, 0.02, p.z);
-          dash.lookAt(p.clone().add(curve.getTangentAt(u)));
-          world.add(dash);
-        }
 
         // Plain slate gates with an amber strip: no one country's toll-plaza livery.
         arms = [];
@@ -282,6 +292,12 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
           if (!parts.has(key)) parts.set(key, { g, c, at: [] });
           parts.get(key)!.at.push(frame.matrix.clone().multiply(piece.matrix));
         };
+        const dashes = Math.floor(L / 1.8);
+        for (let d = 0; d < dashes; d++) {
+          const u = d / dashes, p = curve.getPointAt(u);
+          stand(p, p.clone().add(curve.getTangentAt(u)));
+          put(dashG, 0xf7f4ee, 0, 0.02, 0, 1, 1, 1);
+        }
         const STEEL = 0x8e9c95, CREAM = 0xf3e9dc, DOOR = 0x6b4a35, PANE = 0x35505c, snowy = kind === "cold";
 
         // A round mud hut with a thatched roof, or a small flat-roofed house or shop. Each faces the road.
@@ -405,15 +421,13 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
 
         // Trees and hills along the road (as many per length of road as on the loop), then a ring far out.
         for (let n = 0; n < Math.round(k.trees * per); n++) {
-          const tree = new T.Group(), leaf = k.greens[n % 3];
-          if (k.tree === "pine") tree.add(part(trunkG, 0x8a5a3b, 0.5, 1), part(coneG, leaf, 2.4, 1));
-          else if (k.tree === "round") tree.add(part(trunkG, 0x8a5a3b, 0.7, 1, 1.4, 1), part(ballG, leaf, 2.3, 1.3, 1.4, 1.3));
-          else tree.add(part(trunkG, 0x9a7650, 1.8, 0.8, 3.6, 0.8), part(ballG, leaf, 3.7, 1.8, 0.45, 1.8));
-          const size = 0.7 + rnd() * 0.8, spot = spotBeside(0.8, W + 1.4, () => W + 2.5 + rnd() * 22);
+          const leaf = k.greens[n % 3], z = 0.7 + rnd() * 0.8, spot = spotBeside(0.8, W + 1.4, () => W + 2.5 + rnd() * 22);
           if (!spot) continue;
-          tree.position.copy(spot);
-          tree.scale.setScalar(size);
-          world.add(tree);
+          stand(spot, { x: spot.x, z: spot.z + 1 });
+          const grow = (g: (typeof shared)[number], c: number, y: number, sx: number, sy: number) => put(g, c, 0, y * z, 0, sx * z, sy * z, sx * z);
+          if (k.tree === "pine") { grow(trunkG, 0x8a5a3b, 0.5, 1, 1); grow(coneG, leaf, 2.4, 1, 1); }
+          else if (k.tree === "round") { grow(trunkG, 0x8a5a3b, 0.7, 1, 1.4); grow(ballG, leaf, 2.3, 1.3, 1.4); }
+          else { grow(trunkG, 0x9a7650, 1.8, 0.8, 3.6); grow(ballG, leaf, 3.7, 1.8, 0.45); }
         }
         for (let h = 0; h < Math.round(44 * per); h++) {
           const hill = part(hillG, k.hills[h % 2], -1, 14 + rnd() * 10, 5 + rnd() * 6, 14 + rnd() * 10);
@@ -440,6 +454,7 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
         for (const c of clouds) c.position.set(middle.x - 250 + rnd() * 500, c.position.y, middle.z - 250 + rnd() * 500);
         // A new road: the car goes straight to its place on it.
         t = closed ? 0.05 : uOf(live.current.target ?? IDLE);
+        speed = 0;
         place(true);
       };
 
@@ -516,14 +531,16 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
       live.current.setVehicle = buildCar;
 
       // t: the car's position along the road (0–1; round the loop it keeps growing and wraps).
-      let t = 0.05, last = performance.now();
-      const place = (snap: boolean) => {
-        const u = norm(t), p = curve.getPointAt(u), tg = curve.getTangentAt(u), w = live.current.wide;
+      let t = 0.05, speed = 0, last = performance.now();
+      const aim = new T.Vector3(); // what the camera looks at
+      // snap: at once (a new road); otherwise the camera follows smoothly, the same at any frame rate.
+      const place = (snap: boolean, dt = 0) => {
+        const p = curve.getPointAt(norm(t)), w = live.current.wide, ease = snap ? 1 : 1 - Math.exp(-CAM_EASE * dt);
         car.position.copy(p);
-        car.lookAt(p.clone().add(tg));
-        const want = viewFrom(t, w);
-        if (snap) cam.position.copy(want); else cam.position.lerp(want, 0.06);
-        cam.lookAt(p.clone().add(tg.clone().multiplyScalar(w ? 6 : 10)).setY(1));
+        car.lookAt(p.clone().add(heading(t, 2)));
+        cam.position.lerp(viewFrom(t, w), ease);
+        aim.lerp(p.clone().add(heading(t, 14).multiplyScalar(w ? 6 : 10)).setY(1), ease);
+        cam.lookAt(aim);
       };
       // Where the car is heading: round the loop it just drives; on a route, to its progress (or the waiting spot).
       const goal = () => uOf(live.current.target ?? IDLE);
@@ -549,10 +566,9 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
           const dt = Math.min(0.05, (now - last) / 1000), prev = t;
           last = now;
           if (closed) t += dt * LOOP_SPEED;
-          else t += (goal() - t) * Math.min(1, dt * 1.6);
-          for (const w of wheels) w.rotation.z -= Math.abs(t - prev) * L * 2.5; // distance / wheel radius
-          const moving = Math.abs(t - prev) > 1e-5;
-          shell.position.y = moving ? Math.abs(Math.sin(now / 90)) * 0.05 : 0; // road bumps
+          else { const d = drive(t * L, speed, goal() * L, dt); t = d.at / L; speed = d.v; }
+          for (const w of wheels) w.rotation.z -= (t - prev) * L * 2.5; // distance / wheel radius
+          shell.position.y = (1 + Math.sin(now / 260)) * 0.01 * Math.min(1, (Math.abs(t - prev) * L) / (dt || 1) / 5); // a slight sway, none at rest
           pop += (1 - pop) * Math.min(1, dt * 7);
           car.scale.setScalar(pop);
           // Arms lift just before the car reaches a gate and drop once it has passed.
@@ -563,7 +579,7 @@ export default function RoadScene({ target, wide, vehicle = "sedan", scenery = "
             a.pivot.rotation.z = -a.open * 1.35;
           }
           for (const c of clouds) { c.position.x += dt * 1.2; if (c.position.x > middle.x + 260) c.position.x = middle.x - 260; }
-          place(false);
+          place(false, dt);
           R.render(scene, cam);
           raf = requestAnimationFrame(loop);
         };

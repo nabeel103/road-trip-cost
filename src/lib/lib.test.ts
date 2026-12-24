@@ -7,6 +7,7 @@ import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type Trip
 import { roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, movedPlace, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
 import { NoRouteError, RoutingError, bestMotorwayVia, getRoutes, googleToll, withMotorwayOption } from "./routing.ts";
 import { exactFirst } from "./places.ts";
+import { TOP_SPEED, drive } from "../components/drive.ts";
 import plazaSeed from "./plazas.seed.json" with { type: "json" };
 import { ur } from "../i18n/ur.ts";
 import { withCurrency } from "../i18n/locales.ts";
@@ -546,6 +547,20 @@ test("getRoutes: a place with no road at its point is measured to the nearest to
   } finally {
     globalThis.fetch = realFetch;
     if (realKey === undefined) delete process.env.GOOGLE_MAPS_API_KEY; else process.env.GOOGLE_MAPS_API_KEY = realKey;
+  }
+});
+
+test("drive: pulls away gently, keeps to the top speed, and stops at its goal without passing it", () => {
+  for (const [goal, dt] of [[120, 1 / 60], [120, 1 / 20], [-120, 1 / 60], [0.5, 1 / 60]]) {
+    let at = 0, v = 0, frames = 0;
+    while (at !== goal && frames++ < 2000) {
+      const next = drive(at, v, goal, dt);
+      assert.ok(Math.abs(next.v) <= TOP_SPEED && Math.abs(next.at) <= Math.abs(goal));
+      if (next.v) assert.ok(Math.abs(next.v - v) <= 14 * dt + 1e-9, "no jump in speed");
+      ({ at, v } = next);
+    }
+    assert.equal(at, goal);
+    assert.equal(v, 0);
   }
 });
 
