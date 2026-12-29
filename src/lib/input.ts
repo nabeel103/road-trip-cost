@@ -1,6 +1,6 @@
 // Validates untrusted trip input (request body or share-link query) at the trust boundary.
 // Errors are keys, not text: the browser shows them in the visitor's language (src/i18n).
-import { VEHICLES, FUELS, modelOf, holdsFuelPrice, STYLES, LIMITS, HOME_COUNTRY, NO_PLACE, hasLocalData, kmBetween, type FuelType, type Meals, type Place, type Stay, type StyleId } from "./data.ts";
+import { VEHICLES, FUELS, modelOf, isPumpFuel, STYLES, LIMITS, HOME_COUNTRY, NO_PLACE, hasLocalData, kmBetween, type FuelType, type Meals, type Place, type Stay, type StyleId } from "./data.ts";
 
 export type TripInput = {
   country: string; // ISO code of the start: its currency, and whether the app has its own prices (hasLocalData)
@@ -127,13 +127,14 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
   if (!country) errors.push("country");
   const local = country != null && hasLocalData(country);
 
-  // Without our own figures for the country, the traveller's hotel, food and fuel prices are required.
+  // Without our own figures for the country, the traveller's hotel and food prices are required. So is a fuel price for
+  // anything but petrol and diesel; whether we have those two for the country only planTrip knows (MissingFuelPriceError).
   const roomRate = blank(raw.roomRate) ? null : money(raw.roomRate, L.roomRate.min, L.roomRate.max);
   if ((!blank(raw.roomRate) && roomRate == null) || (country && !local && roomRate == null && nights && stay === "hotel")) errors.push("roomRate");
   const food = blank(raw.food) ? null : money(raw.food, L.food.min, L.food.max);
   if ((!blank(raw.food) && food == null) || (country && !local && food == null && meals !== "none")) errors.push("food");
   const fuelPrice = blank(raw.fuelPrice) ? null : money(raw.fuelPrice, L.fuelPrice.min, L.fuelPrice.max);
-  if ((!blank(raw.fuelPrice) && fuelPrice == null) || (country && fuel && !holdsFuelPrice(country, fuel) && fuelPrice == null)) errors.push("fuelPriceIn");
+  if ((!blank(raw.fuelPrice) && fuelPrice == null) || (fuel && !isPumpFuel(fuel) && fuelPrice == null)) errors.push("fuelPriceIn");
 
   // Hi-octane goes in with petrol only: with another fuel it is dropped.
   const mixed = fuel === "petrol" && !blank(raw.octane) && Number(raw.octane) !== 0;

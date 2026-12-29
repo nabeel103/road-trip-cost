@@ -1,10 +1,11 @@
 // Adapter: loads changing reference figures (fuel prices, tolls).
 // Tolls: from Supabase when SUPABASE_URL and SUPABASE_ANON_KEY are set (edit rows in the table editor), otherwise SEED.
-// Fuel: the newest of the OilPrices.pk API (fuel.ts) and those stored figures.
+// Fuel at home: the newest of the OilPrices.pk API (fuel.ts) and those stored figures. Abroad: country averages (worldFuel.ts).
 // Converts Supabase's snake_case rows into domain types here, so row shapes never leak inward.
-import type { FuelPrice, FuelType, RefData, TollRoad, VehicleClass } from "./data.ts";
+import { HOME_COUNTRY, hasLocalData, type FuelPrice, type FuelType, type RefData, type TollRoad, type VehicleClass } from "./data.ts";
 import { cacheLife } from "next/cache";
 import { fetchFuelPrices, newestPerFuel } from "./fuel.ts";
+import { fetchWorldFuel } from "./worldFuel.ts";
 import plazaSeed from "./plazas.seed.json" with { type: "json" };
 
 // July 10, 2026 car rates. verifiedOn is set only when two independent reports state the figure as a car rate;
@@ -58,11 +59,32 @@ const fares = (r: Fares): Partial<Record<VehicleClass, number>> => ({
 // A stored fuel price dated the same day as the API's, or later, wins: that is how to correct one by hand.
 // If Supabase and the API are down, the seed figures answer instead: every figure still shows its own date, and the result
 // warns when a fuel price is old (FUEL_STALE_DAYS), so nothing is passed off as current.
-export async function getRefData(): Promise<RefData> {
+async function homeData(): Promise<RefData> {
   "use cache";
   cacheLife("minutes");
   const [stored, live] = await Promise.all([storedData(), liveFuel()]);
   return { ...stored, fuel: newestPerFuel([...stored.fuel, ...live]) };
+}
+
+// The figures for a trip that starts in this country. Tolls are the home country's: planTrip uses them only there.
+export async function getRefData(country = HOME_COUNTRY): Promise<RefData> {
+  if (hasLocalData(country)) return homeData();
+  const [home, world] = await Promise.all([homeData(), worldFuel()]);
+  return { ...home, fuel: Object.hasOwn(world, country) ? world[country] : [] };
+}
+
+// OpenVan refreshes about weekly and caches for 6 hours; after a failure, asked again in about a minute.
+async function worldFuel(): Promise<Record<string, FuelPrice[]>> {
+  "use cache";
+  try {
+    const prices = await fetchWorldFuel();
+    cacheLife({ stale: 300, revalidate: 21_600, expire: 172_800 });
+    return prices;
+  } catch (e) {
+    cacheLife("minutes");
+    console.error("World fuel prices unavailable, travellers enter their own", e);
+    return {};
+  }
 }
 
 // Asked every 15 minutes (OGRA changes prices once a day at most); after a failure, again in about a minute.

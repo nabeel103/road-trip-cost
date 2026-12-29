@@ -2,6 +2,7 @@
 // Small UI kit built from the Road Trip Cost design system.
 import { useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { Category, CostLine, Trust } from "@/lib/cost.ts";
+import type { FuelPrice } from "@/lib/data.ts";
 
 // Keyboard for a role="radiogroup" (WAI-ARIA radio pattern): arrows move the choice, Tab leaves the group.
 // Put on the group's onKeyDown; give each radio tabIndex={selected ? 0 : -1}. Left/right follow the reading direction.
@@ -256,6 +257,10 @@ export function Odometer({ text }: { text: string }) {
 
 // The fuel as a petrol pump shows it: the money on the big wheels, then what it is made of.
 // small: one strip, for the question that sets it.
+// OpenVan's licence asks for a visible link beside its prices.
+export const FuelCredit = ({ fuel }: { fuel?: FuelPrice | null }) => fuel?.average
+  ? <>{" "}<a href={fuel.sourceUrl} target="_blank" rel="noopener noreferrer" className="-my-3.5 inline-flex min-h-11 items-center px-1 underline">{fuel.source}</a></> : null;
+
 export function FuelPump({ label, amount, rows, small, children }: { label: string; amount: string; rows: [string, string][]; small?: boolean; children?: ReactNode }) {
   const t = useT(), name = <span className="flex items-center gap-2 font-bold"><Icon name="fuel" />{label}</span>;
   if (small) return (

@@ -7,6 +7,7 @@ import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type Trip
 import { LAND_POINTS, roadLand, roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, navigateUrl, movedPlace, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
 import { NoRouteError, RoutingError, bestMotorwayVia, getRoutes, googleToll, withMotorwayOption } from "./routing.ts";
 import { exactFirst } from "./places.ts";
+import { worldPrices } from "./worldFuel.ts";
 import { currentPrice, newestPerFuel, todayInPakistan } from "./fuel.ts";
 import { hillShare, roadRelief } from "./elevation.ts";
 import { TOP_SPEED, drive } from "../components/drive.ts";
@@ -403,6 +404,25 @@ test("fuel: the traveller's own petrol price replaces ours, stays in the link, a
   assert.equal(repriceTrip(base, own, noTolls()).fuelPrice, petrol.price);
 });
 
+test("fuel abroad: per litre in the country's currency; old, excluded and odd figures are left out", () => {
+  const row = (more: object) => ({ currency: "EUR", unit: "liter", prices: { gasoline: 1.8241, diesel: 2.0662 }, fetched_at: "2026-12-27T18:32:59+03:00", is_excluded: false, ...more });
+  const got = worldPrices({ data: {
+    DE: row({}), PK: row({ currency: "PKR" }), MR: row({ currency: "MRU", is_excluded: true }), GM: row({ currency: "GMD", fetched_at: "2026-10-11T00:00:00Z" }), CU: row({ currency: "USD" }),
+    US: row({ currency: "USD", unit: "gallon", units: { gasoline: "gallon", diesel: "gallon" }, prices: { gasoline: 3.7854, diesel: null } }),
+    AG: row({ currency: "XCD", units: { gasoline: "imperial_gallon", diesel: "barrel" }, prices: { gasoline: 18, diesel: 18 } }),
+    FR: row({ prices: { gasoline: "1.9", diesel: 0 } }), IT: null,
+  } }, new Date("2026-12-30T00:00:00Z"));
+  assert.deepEqual(Object.keys(got).sort(), ["AG", "DE", "US"]);
+  assert.deepEqual(got.DE.map((f) => [f.fuel, f.price, f.effectiveFrom, f.average]), [["petrol", 1.8241, "2026-12-27", true], ["diesel", 2.0662, "2026-12-27", true]]);
+  assert.deepEqual([got.US.map((f) => f.price), got.AG.map((f) => f.price)], [[1], [3.9594]]);
+  assert.throws(() => worldPrices({ data: {} }));
+  // Used until the traveller types their own, and marked an estimate; without either there is no made-up price.
+  const road: RouteData[] = [{ km: 100, minutes: 60, line: [[52.5, 13.4], [48.1, 11.6]], steps: [] }], trip: TripInput = { ...abroad, trip: "oneway", mileage: 10 };
+  const fuel = (own: number | null) => planTrip({ ...trip, fuelPrice: own }, road, { ...ref, fuel: got.DE }).options[0].result;
+  assert.deepEqual([fuel(null).fuelPrice, fuel(null).lines[0].trust, fuel(1.9).fuelPrice, fuel(1.9).lines[0].trust], [1.8241, "estimate", 1.9, "yours"]);
+  assert.throws(() => planTrip({ ...trip, fuelPrice: null }, road, { ...ref, fuel: [] }), MissingFuelPriceError);
+});
+
 test("fuel: days since a price took effect", () => {
   assert.equal(daysSince("2026-12-01", new Date("2026-12-17T10:00:00Z")), 16);
   assert.equal(daysSince("2026-12-17", new Date("2026-12-17T10:00:00Z")), 0);
@@ -457,7 +477,7 @@ test("any country: the traveller's prices are required where we hold none, and s
   assert.ok(r.ok);
   if (r.ok) assert.deepEqual(r.input, abroad);
   const bare = parseTripInput({ ...abroad, fuelPrice: null, roomRate: null, food: null });
-  assert.ok(!bare.ok && ["fuelPriceIn", "roomRate", "food"].every((e) => bare.errors.includes(e as never)));
+  assert.ok(!bare.ok && ["roomRate", "food"].every((e) => bare.errors.includes(e as never)));
   assert.ok(parseTripInput({ ...abroad, roomRate: null, nights: 0 }).ok); // a day trip needs no hotel price
   assert.ok(!parseTripInput({ ...abroad, hire: true }).ok); // no hire rates outside Pakistan
   assert.ok(!parseTripInput({ ...abroad, country: "Germany" }).ok);

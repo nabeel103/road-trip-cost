@@ -2,6 +2,7 @@
 // Errors are keys (ErrorKey); the browser shows them in the visitor's language.
 import { parseTripInput, type ErrorKey } from "@/lib/input.ts";
 import { planTrip, tripStops, needsRouteTolls, MissingFuelPriceError } from "@/lib/trip.ts";
+import { hasLocalData } from "@/lib/data.ts";
 import { getRoutes, NoRouteError, RoutingError } from "@/lib/routing.ts";
 import { getRefData } from "@/lib/refdata.ts";
 import { placeHills } from "@/lib/elevation.ts";
@@ -25,13 +26,13 @@ export async function POST(request: Request) {
   try {
     const places = tripStops(parsed.input);
     const points: LatLng[] = places.map((c) => [c.lat, c.lng]);
-    const [routes, ref, hills] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData(), placeHills(places)]);
+    const [routes, ref, hills] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData(parsed.input.country), placeHills(places)]);
     return Response.json(planTrip(parsed.input, routes, ref, hills));
   } catch (e) {
     if (e instanceof NoRouteError) return fail(422, "noRoute");
     console.error("trip failed", e);
     if (e instanceof RoutingError) return fail(502, "routing");
-    if (e instanceof MissingFuelPriceError) return fail(503, "fuelPrice");
+    if (e instanceof MissingFuelPriceError) return hasLocalData(parsed.input.country) ? fail(503, "fuelPrice") : fail(400, "fuelPriceIn");
     return fail(500, "unknown");
   }
 }

@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { VEHICLES, LIMITS, holdsFuelPrice, unitOf, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
+import { VEHICLES, LIMITS, unitOf, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
 import { closedPasses, tripStops } from "@/lib/trip.ts";
 import { groupTolls, tollsIncomplete } from "@/lib/tolls.ts";
 import { waysToSave, type Saving } from "@/lib/savings.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { RouteOption, TripPlan } from "@/lib/trip.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
-import { BreakdownBar, Button, CostRow, FuelPump, Icon, Notice, NumberField, Slider, Stepper, Odometer, TotalCard, TrustBadge, radioKeys } from "./ui";
+import { BreakdownBar, Button, CostRow, FuelCredit, FuelPump, Icon, Notice, NumberField, Slider, Stepper, Odometer, TotalCard, TrustBadge, radioKeys } from "./ui";
 import { RouteMap } from "./RouteMap";
 import { AdSlot } from "./AdSlot";
 import { FoodPriceField, FuelPriceField, averageMax, MonthPicker, OwnPrices } from "./Questions";
@@ -210,8 +210,8 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
   const tollNames = tolls.items.map((x) => tollName(t, x));
   const hotel = LIMITS.roomRateSlider;
   const unknownRoads = tolls.missing.filter((road) => !tolls.noFare.includes(road));
-  const ourFuel = holdsFuelPrice(trip.country, trip.fuel) ? result.fuel?.price : undefined;
-  const fuelStale = result.fuel != null && trip.fuelPrice == null && daysSince(result.fuel.effectiveFrom) > FUEL_STALE_DAYS;
+  const ourFuel = result.fuel?.price;
+  const fuelStale = result.fuel != null && !result.fuel.average && trip.fuelPrice == null && daysSince(result.fuel.effectiveFrom) > FUEL_STALE_DAYS;
 
   return (
     <>
@@ -226,6 +226,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
               <FuelPump label={t.questions.drive.pump(fuelName(t, trip, result.octane))} amount={t.rs(fuelLine.amount)}
                 rows={[[t.km(result.km), legs === 2 ? t.questions.drive.return : t.questions.drive.oneway], [t.litres(Math.round(result.litres), unit), t.kmPerL(trip.mileage, unit)], result.octane ? [t.rs(Math.round(fuelLine.amount / result.litres)), t.questions.fill.average] : [t.rs(result.fuelPrice), t.questions.drive.per(unit)]]}>
                 {[result.octane > 0 && fuelMix(t, result.litres, result.octane, trip.octanePrice!, result.fuelPrice), costSource(t, fuelLine, result, local, true), result.fuelFactor >= 1.005 && r.hillsAdd(Math.round((result.fuelFactor - 1) * 100))].filter(Boolean).join(t.listSep) || t.trust[fuelLine.trust]}
+                {fuelLine.trust !== "yours" && <FuelCredit fuel={result.fuel} />}
               </FuelPump>
               <TotalCard total={result.total} range={result.range} perPerson={result.perPerson} travellers={trip.travellers} />
               <div className="flex flex-wrap items-center gap-2">
@@ -307,8 +308,8 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
               value={trip.mileage} min={LIMITS.mileage.min} max={averageMax(trip)} step={LIMITS.mileage.step} format={(n) => t.kmPerL(n, unitOf(trip.fuel))}
               onChange={(n) => edit({ mileage: n }, { save: false })} onCommit={(n) => edit({ mileage: n })} />
             {/* Our own prices: a slider over the typical range. Elsewhere: the traveller's prices, never cleared here
-                (an empty one would fall back to our rupee figures). */}
-            {!local && <OwnPrices trip={trip} update={(p) => { if (Object.values(p).every((v) => v != null)) edit(p); }} />}
+                (an empty one would fall back to our rupee figures), but for fuel where we have the country's average. */}
+            {!local && <OwnPrices trip={trip} ourFuel={ourFuel} update={(p) => { if (Object.entries(p).every(([k, v]) => v != null || (k === "fuelPrice" && ourFuel != null))) edit(p); }} />}
             {/* Cleared, it goes back to our price; where we hold none the traveller's stays. */}
             {local && <FuelPriceField trip={trip} ours={ourFuel} update={(p) => { if (p.fuelPrice != null || ourFuel != null) edit(p); }} />}
             {trip.nights > 0 && trip.stay === "hotel" && (

@@ -8,6 +8,7 @@ import { DICTS } from "@/i18n/index.ts";
 import { LANGUAGE_NAMES, LOCALES, isLocale } from "@/i18n/locales.ts";
 import { DRIVER_PER_NIGHT, HILL_FUEL_FACTOR, HILL_PEAK_FACTOR, HIRE_PER_DAY, HOME_FOOD_PER_DAY, PARKING_PER_DAY, SEASONAL_PASSES, STYLES, VEHICLES, type StyleId } from "@/lib/data.ts";
 import { FUEL_API_HOME } from "@/lib/fuel.ts";
+import { WORLD_FUEL_HOME } from "@/lib/worldFuel.ts";
 import { MOTORWAY_LENGTHS_URL, PLAZA_FARE_URL, getRefData } from "@/lib/refdata.ts";
 import { alternates } from "@/lib/site.ts";
 import { AdSlot } from "@/components/AdSlot";
@@ -80,6 +81,10 @@ export default async function Sources({ params }: PageProps<"/[lang]/sources">) 
         <Section title={s.fuelTitle} body={s.fuelBody}>
           {fuel.map((f) => <Row key={f.fuel} name={t.fuels[f.fuel]} value={t.perLitre(t.rs(f.price))} detail={`${named(t, f.source)}${t.listSep}${dateLabel(t, f.effectiveFrom)}`} href={f.sourceUrl} link={s.open} />)}
           <Row name={s.fuelCredit} href={FUEL_API_HOME} link="OilPrices.pk" />
+        </Section>
+
+        <Section title={s.worldFuelTitle} body={s.worldFuelBody}>
+          <Row name={s.worldFuelCredit} href={WORLD_FUEL_HOME} link="OpenVan.camp" />
         </Section>
 
         <Section title={s.motorwayTitle} body={s.motorwayBody}>

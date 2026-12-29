@@ -6,7 +6,7 @@ import { VEHICLES, MODELS, ELECTRIC_AVERAGE, FUELS, holdsFuelPrice, modelOf, uni
 import { DEFAULT_TRIP, type TripInput } from "@/lib/input.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { dirOf } from "@/i18n/locales.ts";
-import { Button, Chip, FuelPump, Icon, NumberField, Slider, Stepper, radioKeys } from "./ui";
+import { Button, Chip, FuelCredit, FuelPump, Icon, NumberField, Slider, Stepper, radioKeys } from "./ui";
 import { GroupPicture } from "./GroupPicture";
 import { VehiclePicture } from "./VehiclePicture";
 import { fuelCost, octaneIn } from "@/lib/cost.ts";
@@ -15,20 +15,22 @@ import { QUESTIONS } from "./useTrip";
 
 type Update = (p: Partial<TripInput>) => void;
 
-// Today's prices from the same data the estimate uses. Loaded once per visit; without them the buttons still work.
-let fuelRequest: Promise<FuelPrice[]> | null = null;
-function useFuelPrices() {
-  const [prices, setPrices] = useState<FuelPrice[]>([]);
+// Today's prices in a country, from the same data the estimate uses. Loaded once per visit; none until they are here.
+const fuelRequests = new Map<string, Promise<FuelPrice[]>>(), NO_PRICES: FuelPrice[] = [];
+export function useFuelPrices(country: string | null) {
+  const [got, setGot] = useState<{ country: string; prices: FuelPrice[] } | null>(null);
   useEffect(() => {
-    fuelRequest ??= fetch("/api/fuel")
-      .then((r) => r.json())
+    if (!country) return;
+    const request = fuelRequests.get(country) ?? fetch(`/api/fuel?country=${country}`)
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => (Array.isArray(d?.fuel) ? d.fuel : []))
-      .catch(() => { fuelRequest = null; return []; }); // try again next time the question opens
+      .catch(() => { fuelRequests.delete(country); return []; }); // try again next time the question opens
+    fuelRequests.set(country, request);
     let live = true;
-    fuelRequest.then((p) => { if (live) setPrices(p); });
+    request.then((prices) => { if (live) setGot({ country, prices }); });
     return () => { live = false; };
-  }, []);
-  return prices;
+  }, [country]);
+  return got?.country === country ? got.prices : NO_PRICES;
 }
 
 // focusable: this one takes the keyboard when none is chosen (a price was typed instead).
@@ -105,7 +107,7 @@ function WhoIsGoing({ trip, update }: { trip: TripInput; update: Update }) {
 // ours: the price we hold for this fuel, if any. It is used until the traveller types their own, and again when they clear it.
 export function FuelPriceField({ trip, update, ours }: { trip: TripInput; update: Update; ours?: number }) {
   const t = useT(), q = t.questions.drive;
-  return <NumberField key={trip.fuel} label={q.fuelPrice} sub={ours != null ? q.fuelPriceOurs(t.perLitre(t.rs(ours))) : q.fuelPriceSub(unitOf(trip.fuel))} usual={ours} prefix={hasLocalData(trip.country) ? t.result.currency : currencyOf(trip.country)} value={trip.fuelPrice}
+  return <NumberField key={trip.fuel} label={q.fuelPrice} sub={ours != null ? (hasLocalData(trip.country) ? q.fuelPriceOurs : q.fuelPriceAverage)(t.perLitre(t.rs(ours))) : q.fuelPriceSub(unitOf(trip.fuel))} usual={ours} prefix={hasLocalData(trip.country) ? t.result.currency : currencyOf(trip.country)} value={trip.fuelPrice}
     min={LIMITS.fuelPrice.min} max={LIMITS.fuelPrice.max} onCommit={(n) => update({ fuelPrice: n })} />;
 }
 
@@ -130,20 +132,21 @@ function StayPriceFields({ trip, update }: { trip: TripInput; update: Update }) 
   );
 }
 
-export function OwnPrices({ trip, update }: { trip: TripInput; update: Update }) {
-  return <><FuelPriceField trip={trip} update={update} /><StayPriceFields trip={trip} update={update} /></>;
+export function OwnPrices({ trip, update, ourFuel }: { trip: TripInput; update: Update; ourFuel?: number }) {
+  return <><FuelPriceField trip={trip} update={update} ours={ourFuel} /><StayPriceFields trip={trip} update={update} /></>;
 }
 
 // A car's average fits the usual slider; the traveller's own vehicle may be anything.
 export const averageMax = (trip: TripInput) => (trip.vehicle === "other" ? LIMITS.mileage.max : Math.max(LIMITS.mileageSlider.max, trip.mileage));
 
 // The answers each question needs before "Next": only the typed prices, where we hold none.
-const answered = (step: number, trip: TripInput) =>
-  step === 2 ? (holdsFuelPrice(trip.country, trip.fuel) || trip.fuelPrice != null) && (!trip.octane || trip.octanePrice != null)
+const answered = (step: number, trip: TripInput, prices: FuelPrice[]) =>
+  step === 2 ? (holdsFuelPrice(trip.country, trip.fuel) || trip.fuelPrice != null || prices.some((p) => p.fuel === trip.fuel)) && (!trip.octane || trip.octanePrice != null)
     : step === 3 ? hasLocalData(trip.country) || trip.stay === "own" || trip.nights === 0 || trip.roomRate != null
       : step !== 4 || hasLocalData(trip.country) || trip.food != null || trip.meals === "none";
 
-export const allAnswered = (trip: TripInput) => Array.from({ length: QUESTIONS }, (_, i) => answered(i, trip)).every(Boolean);
+// prices: ours for the trip's country (useFuelPrices).
+export const allAnswered = (trip: TripInput, prices: FuelPrice[]) => Array.from({ length: QUESTIONS }, (_, i) => answered(i, trip, prices)).every(Boolean);
 
 function TheVehicle({ trip, update }: StepProps) {
   const t = useT(), q = t.questions.drive;
@@ -214,11 +217,10 @@ function TheFuel({ trip, update, km }: StepProps) {
   const t = useT(), q = t.questions.drive, m = t.questions.fill;
   const vehicle = VEHICLES.find((v) => v.id === trip.vehicle) ?? VEHICLES[0];
   const local = hasLocalData(trip.country);
-  const fetched = useFuelPrices();
-  const prices = local ? fetched : []; // our fuel prices are the home country's
+  const prices = useFuelPrices(trip.country);
   const priceOf = (f: string) => prices.find((p) => p.fuel === f);
-  const ours = holdsFuelPrice(trip.country, trip.fuel) ? priceOf(trip.fuel) : undefined;
-  const chosen = trip.fuelPrice != null ? { price: trip.fuelPrice, source: null, effectiveFrom: "" } : ours;
+  const ours = priceOf(trip.fuel);
+  const chosen = trip.fuelPrice != null ? { price: trip.fuelPrice } : ours;
   const [mixing, setMixing] = useState(trip.octane > 0); // stays open while its boxes are empty
   // Electric averages are per kWh, a different scale: moving to or from it starts again from a usual figure.
   const setFuel = (fuel: FuelType) => { setMixing(false); update({ fuel, octane: 0, octanePrice: null, ...((fuel === "electric") !== (trip.fuel === "electric") &&
@@ -233,7 +235,9 @@ function TheFuel({ trip, update, km }: StepProps) {
       {drive != null && chosen && (
         <FuelPump small label={q.pump(fuelName(t, trip, octane))} amount={t.rs(Math.round(fuelCost(trip, units, chosen.price)))}
           rows={[[t.km(Math.round(drive)), ""], octane ? [fuelMix(t, units, octane, trip.octanePrice!, chosen.price), ""] : [t.litres(Math.round(units), unit), ""], ...(octane ? [] : [[t.rs(chosen.price), ""] as [string, string]])]}>
-          {chosen.source ? q.priceFrom(named(t, chosen.source), dateLabel(t, chosen.effectiveFrom)) : q.beforeTolls}
+          {trip.fuelPrice != null || !ours ? q.beforeTolls
+            : ours.average ? <>{t.cost.fuelAverage(dateLabel(t, ours.effectiveFrom))}<FuelCredit fuel={ours} /></>
+              : q.priceFrom(named(t, ours.source), dateLabel(t, ours.effectiveFrom))}
         </FuelPump>
       )}
       <div className="flex flex-wrap gap-2" role="group" aria-label={q.fuel}>
@@ -365,6 +369,7 @@ export function Questions({ step, trip, km, update, next, back, skip, editing }:
   const [seen, setSeen] = useState({ step, way: 1 });
   if (seen.step !== step) setSeen({ step, way: step > seen.step ? 1 : -1 });
   const { way } = seen;
+  const prices = useFuelPrices(trip.country);
   const last = step === QUESTIONS - 1;
   return (
     <div className="flex flex-1 flex-col gap-7">
@@ -377,8 +382,8 @@ export function Questions({ step, trip, km, update, next, back, skip, editing }:
         <div className="flex items-center justify-between gap-2 max-[360px]:[&_button]:px-4 max-[360px]:[&_button]:text-base">
           <Button variant="quiet" icon="back" onClick={back} >{q.back}</Button>
           {/* Changing one answer of a result goes straight back to it. */}
-          {editing ? <Button size="lg" onClick={skip} disabled={!allAnswered(trip)}>{q.update}</Button>
-            : <Button size="lg" onClick={next} disabled={!answered(step, trip)}>{last ? q.show : q.next}</Button>}
+          {editing ? <Button size="lg" onClick={skip} disabled={!allAnswered(trip, prices)}>{q.update}</Button>
+            : <Button size="lg" onClick={next} disabled={!answered(step, trip, prices)}>{last ? q.show : q.next}</Button>}
         </div>
       </div>
     </div>

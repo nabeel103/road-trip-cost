@@ -11,7 +11,7 @@ import type { Shot } from "./scene";
 import { PILL, PLATE } from "./styles";
 import { Button, Icon, Notice } from "./ui";
 import { About, LandingExtras, LandingForm } from "./Landing";
-import { Questions, allAnswered } from "./Questions";
+import { Questions, allAnswered, useFuelPrices } from "./Questions";
 import { Result } from "./Result";
 import { AdSlot } from "./AdSlot";
 import { routeLabel } from "./format";
@@ -128,6 +128,7 @@ export default function TripApp() {
   useTopOfScreen(t.screen, t.step);
   const d = useT(), locale = useLocale();
   const landing = t.screen === "landing";
+  const prices = useFuelPrices(t.editing ? t.trip.country : null), answered = t.editing && allAnswered(t.trip, prices);
   // The page's HTML is the first screen; for a link it stays hidden until React has the link's own (layout.tsx).
   useEffect(() => { if (t.screen !== "landing" || !new URLSearchParams(location.search).has("from")) delete document.documentElement.dataset.opening; }, [t.screen]);
   // Every screen but the result: the road (or the map) fills the window, the screen's content sits in one panel, at the
@@ -176,7 +177,7 @@ export default function TripApp() {
             </div>
             <div className="panel-in pointer-events-auto flex w-full flex-1 flex-col rounded-t-[32px] bg-raised px-5 pt-7 shadow-[0_0_60px_rgb(6_43_54/0.25)] sm:px-10 lg:w-(--panel) lg:flex-none lg:rounded-none lg:rounded-s-[40px] lg:pt-24">
               <div className={`mx-auto flex w-full max-w-[600px] flex-1 flex-col ${landing ? "gap-8 pb-10 lg:justify-center" : t.screen === "questions" ? "" : "pb-10 lg:justify-center"}`}>
-                {landing && <LandingForm key={t.resets} trip={t.trip} update={t.update} start={() => t.start(t.editing && allAnswered(t.trip))} editing={t.editing && allAnswered(t.trip)} problem={shape?.problem} pending={!!shape?.pending} road={road ?? null} />}
+                {landing && <LandingForm key={t.resets} trip={t.trip} update={t.update} start={() => t.start(answered)} editing={answered} problem={shape?.problem} pending={!!shape?.pending} road={road ?? null} />}
                 {t.screen === "questions" && <Questions km={road?.km ?? null} step={t.step} trip={t.trip} update={t.update} next={t.next} back={t.back} skip={t.calculate} editing={t.editing} />}
                 {t.screen === "calc" && <Calculating trip={t.trip} />}
                 {t.screen === "error" && <h1 className="sr-only">{t.errors.includes("badLink") ? d.error.badLinkTitle : d.error.title}</h1>}

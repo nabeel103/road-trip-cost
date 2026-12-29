@@ -96,8 +96,8 @@ export function planTrip(input: TripInput, routes: RouteData[], ref: RefData, hi
   const places = tripStops(input);
   const vehicle = VEHICLES.find((v) => v.id === input.vehicle)!;
   const local = hasLocalData(input.country);
-  // Our fuel prices are for the home country only; elsewhere the traveller's price (required there) is used.
-  const fuel = local ? ref.fuel.find((f) => f.fuel === input.fuel) ?? null : null;
+  // ref.fuel is for the trip's country (getRefData). Where it has none, the traveller's own price is required.
+  const fuel = ref.fuel.find((f) => f.fuel === input.fuel) ?? null;
   if (!fuel && input.fuelPrice == null) throw new MissingFuelPriceError(input.fuel);
   const isReturn = input.trip === "return";
 

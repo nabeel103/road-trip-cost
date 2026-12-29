@@ -62,7 +62,7 @@ export function computeTrip(i: TripInput, o: { km: number; fuel: FuelPrice | nul
   const tollsVerified = o.tolls.items.length > 0 && o.tolls.items.every((t) => t.trust === "verified") && !tollsIncomplete(o.tolls);
 
   const lines: CostLine[] = [
-    { category: "fuel", amount: Math.round(fuelCost(i, litres, fuelPrice)), trust: i.fuelPrice != null ? "yours" : o.fuelFactor > 1 || octane ? "estimate" : "live" },
+    { category: "fuel", amount: Math.round(fuelCost(i, litres, fuelPrice)), trust: i.fuelPrice != null ? "yours" : o.fuelFactor > 1 || octane || o.fuel?.average ? "estimate" : "live" },
     { category: "toll", amount: o.tolls.total, trust: tollsVerified ? "verified" : "estimate" },
     ...(i.hire ? [{ category: "hire" as const, amount: days * hirePerDay + i.nights * DRIVER_PER_NIGHT, trust: "estimate" as const }] : []),
     { category: "food", amount: Math.round(i.travellers * days * foodPerPersonDay), trust: i.food == null ? "estimate" : "yours" },

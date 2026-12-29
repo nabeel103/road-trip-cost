@@ -8,7 +8,9 @@ export const FUELS: FuelType[] = ["petrol", "diesel", "hioctane", "cng", "electr
 export type FuelUnit = "L" | "kg" | "kWh";
 export const unitOf = (f: FuelType): FuelUnit => (f === "cng" ? "kg" : f === "electric" ? "kWh" : "L");
 // We hold prices only for the fuels OGRA sets. The others differ by station, so the traveller enters what they pay.
-export const holdsFuelPrice = (country: string, f: FuelType) => hasLocalData(country) && (f === "petrol" || f === "diesel");
+// Elsewhere petrol and diesel start from the country's average, where worldFuel.ts has one.
+export const isPumpFuel = (f: FuelType) => f === "petrol" || f === "diesel";
+export const holdsFuelPrice = (country: string, f: FuelType) => hasLocalData(country) && isPumpFuel(f);
 export const ELECTRIC_AVERAGE = 6; // km per kWh, a usual electric car: where the average starts when electric is picked
 
 // Any point the user picks in the place search. cc: ISO country code, when the place search gave one.
@@ -60,12 +62,12 @@ export const sceneryOf = (p: Point): Scenery =>
 // Each country's currency (ISO 4217), for showing money. A country not listed shows plain numbers.
 const CURRENCIES: Record<string, string[]> = {
   EUR: "AD AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK".split(" "),
-  USD: "US EC SV PA TL PR GU VI".split(" "),
+  USD: "US EC SV PA TL PR GU VI BQ FM".split(" "),
   XOF: "SN CI BJ BF ML NE TG GW".split(" "),
   XAF: "CM GA CG TD CF GQ".split(" "),
   CHF: ["CH", "LI"],
 };
-const SINGLE = "AE:AED AF:AFN AL:ALL AM:AMD AO:AOA AR:ARS AU:AUD AZ:AZN BA:BAM BD:BDT BH:BHD BN:BND BO:BOB BR:BRL BS:BSD BT:BTN BW:BWP BY:BYN BZ:BZD CA:CAD CD:CDF CL:CLP CN:CNY CO:COP CR:CRC CU:CUP CZ:CZK DJ:DJF DK:DKK DO:DOP DZ:DZD EG:EGP ET:ETB FJ:FJD GB:GBP GE:GEL GH:GHS GM:GMD GN:GNF GT:GTQ HK:HKD HN:HNL HT:HTG HU:HUF ID:IDR IL:ILS IN:INR IQ:IQD IR:IRR IS:ISK JM:JMD JO:JOD JP:JPY KE:KES KG:KGS KH:KHR KR:KRW KW:KWD KZ:KZT LA:LAK LB:LBP LK:LKR LR:LRD LS:LSL LY:LYD MA:MAD MD:MDL MG:MGA MK:MKD MM:MMK MN:MNT MO:MOP MR:MRU MU:MUR MV:MVR MW:MWK MX:MXN MY:MYR MZ:MZN NA:NAD NG:NGN NI:NIO NO:NOK NP:NPR NZ:NZD OM:OMR PE:PEN PG:PGK PH:PHP PK:PKR PL:PLN PY:PYG QA:QAR RO:RON RS:RSD RU:RUB RW:RWF SA:SAR SD:SDG SE:SEK SG:SGD SL:SLE SO:SOS SY:SYP SZ:SZL TH:THB TJ:TJS TM:TMT TN:TND TR:TRY TT:TTD TW:TWD TZ:TZS UA:UAH UG:UGX UY:UYU UZ:UZS VE:VES VN:VND YE:YER ZA:ZAR ZM:ZMW";
+const SINGLE = "AG:XCD BB:BBD CK:NZD CV:CVE FO:DKK GD:XCD GG:GBP GY:GYD KM:KMF KN:XCD KY:KYD LC:XCD NC:XPF NR:AUD PF:XPF PS:ILS SB:SBD SC:SCR SH:SHP SR:SRD SS:SSP ST:STN SX:XCG TO:TOP VC:XCD VU:VUV WS:WST ZW:ZWG AE:AED AF:AFN AL:ALL AM:AMD AO:AOA AR:ARS AU:AUD AZ:AZN BA:BAM BD:BDT BH:BHD BN:BND BO:BOB BR:BRL BS:BSD BT:BTN BW:BWP BY:BYN BZ:BZD CA:CAD CD:CDF CL:CLP CN:CNY CO:COP CR:CRC CU:CUP CZ:CZK DJ:DJF DK:DKK DO:DOP DZ:DZD EG:EGP ET:ETB FJ:FJD GB:GBP GE:GEL GH:GHS GM:GMD GN:GNF GT:GTQ HK:HKD HN:HNL HT:HTG HU:HUF ID:IDR IL:ILS IN:INR IQ:IQD IR:IRR IS:ISK JM:JMD JO:JOD JP:JPY KE:KES KG:KGS KH:KHR KR:KRW KW:KWD KZ:KZT LA:LAK LB:LBP LK:LKR LR:LRD LS:LSL LY:LYD MA:MAD MD:MDL MG:MGA MK:MKD MM:MMK MN:MNT MO:MOP MR:MRU MU:MUR MV:MVR MW:MWK MX:MXN MY:MYR MZ:MZN NA:NAD NG:NGN NI:NIO NO:NOK NP:NPR NZ:NZD OM:OMR PE:PEN PG:PGK PH:PHP PK:PKR PL:PLN PY:PYG QA:QAR RO:RON RS:RSD RU:RUB RW:RWF SA:SAR SD:SDG SE:SEK SG:SGD SL:SLE SO:SOS SY:SYP SZ:SZL TH:THB TJ:TJS TM:TMT TN:TND TR:TRY TT:TTD TW:TWD TZ:TZS UA:UAH UG:UGX UY:UYU UZ:UZS VE:VES VN:VND YE:YER ZA:ZAR ZM:ZMW";
 const CURRENCY_OF: Record<string, string> = Object.fromEntries([
   ...SINGLE.split(" ").map((p) => p.split(":")),
   ...Object.entries(CURRENCIES).flatMap(([cur, ccs]) => ccs.map((cc) => [cc, cur])),
@@ -75,7 +77,9 @@ export const currencyOf = (cc: string): string | null => CURRENCY_OF[cc] ?? null
 export type VehicleId = "small" | "sedan" | "suv" | "van" | "other";
 export type Vehicle = { id: VehicleId; mileage: number; fuel: FuelType; tollClass: VehicleClass };
 
-export type FuelPrice = { fuel: FuelType; price: number; effectiveFrom: string; source: string; sourceUrl: string };
+export type FuelPrice = { fuel: FuelType; price: number; effectiveFrom: string; source: string; sourceUrl: string;
+  average?: true; // a country average from abroad: an estimate, and effectiveFrom is the day it was checked
+};
 
 // A motorway is a closed system: you pay by distance between entry and exit.
 // MVP: fare = per-km rate (full fare ÷ length) × km driven on it, capped at the full fare.

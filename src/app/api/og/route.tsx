@@ -25,7 +25,7 @@ async function summary(query: URLSearchParams) {
   if (!parsed.ok) return null;
   const places = tripStops(parsed.input);
   const points: LatLng[] = places.map((c) => [c.lat, c.lng]);
-  const [routes, ref, hills] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData(), placeHills(places)]);
+  const [routes, ref, hills] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData(parsed.input.country), placeHills(places)]);
   const { input, options } = planTrip(parsed.input, routes, ref, hills);
   // The same road the link opens on, so the picture, the message and the page show one total.
   const { total, perPerson, lines } = options[pickedRoad(options, query.get("road"))].result;
