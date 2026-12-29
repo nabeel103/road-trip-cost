@@ -1,6 +1,6 @@
-// How the toy car on the 3D road moves: it pulls away gently, keeps to a top speed and brakes to a stop at its goal.
+// How the car on the 3D road moves: it pulls away gently, keeps to a top speed and brakes to a stop at its goal.
 // Distances in scene units, speeds in units a second. Plain maths, no 3D library, so it is easy to test.
-export const TOP_SPEED = 24, PULL = 14; // PULL: speeding up and slowing down, units/s²
+export const TOP_SPEED = 38, PULL = 14; // PULL: speeding up and slowing down, units/s²
 
 // One frame of the drive. v is signed: negative drives back (the Back button).
 export function drive(at: number, v: number, goal: number, dt: number): { at: number; v: number } {

@@ -1,6 +1,6 @@
 "use client";
 // Recent trips, kept on this device only (localStorage). Brings people back to a trip they already worked out.
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Locale } from "@/i18n/locales.ts";
 import { refreshRecent } from "./placeNames";
 
@@ -43,22 +43,24 @@ function subscribe(l: () => void) {
   return () => { listeners.delete(l); window.removeEventListener("storage", l); };
 }
 
+// Trips saved on the other language's page, with this page's names. Kept in this tab, never saved: two tabs in two
+// languages would rewrite each other's names for ever.
+const renamed = new Map<string, RecentTrip>();
 const checking = new Set<string>(); // one check at a time per trip; one that failed is not tried again this visit
 
 export function useRecentTrips(lang: Locale): RecentTrip[] {
   const raw = useSyncExternalStore(subscribe, readRaw, () => null);
-  const recent = useMemo(() => parse(raw), [raw]);
-  // Trips saved on the other language's page get this page's place names, once.
+  const saved = useMemo(() => parse(raw), [raw]);
+  const [, found] = useState(0);
   useEffect(() => {
-    for (const r of recent) {
+    for (const r of saved) {
       const key = `${lang} ${r.q}`;
       if (r.lang === lang || checking.has(key)) continue;
       checking.add(key);
-      refreshRecent(r, lang).then((n) => {
-        checking.delete(key);
-        write(parse(readRaw()).filter((x) => x.q === r.q || x.q !== n.q).map((x) => (x.q === r.q ? n : x)));
-      }, () => { /* place search down: the names stay as saved */ });
+      refreshRecent(r, lang).then((n) => { renamed.set(key, n); found((x) => x + 1); }, () => { /* place search down: the names stay as saved */ });
     }
-  }, [recent, lang]);
-  return recent;
+  }, [saved, lang]);
+  // A trip saved once in each language is one trip here.
+  const shown = saved.map((r) => renamed.get(`${lang} ${r.q}`) ?? r);
+  return shown.filter((r, i) => shown.findIndex((o) => o.q === r.q) === i);
 }

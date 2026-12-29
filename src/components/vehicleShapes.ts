@@ -1,43 +1,65 @@
-// One side view per vehicle type, drawn flat on its card (VehiclePicture) and given depth on the 3D road (RoadScene),
-// so both show the same vehicle. Scene units: x runs rear to front, y up from the road.
+// One shape per vehicle type, drawn flat on its card (VehiclePicture) and given depth on the 3D road (sceneCar), so
+// both show the same vehicle. Units: x runs rear to front, y up from the road.
 export type XY = [number, number];
-// body: its upper outline, rear bottom to front bottom. cabin: rear bottom, rear top, front top, front bottom.
-// windows: side windows, as [from, to] shares of the cabin's length. wheels: rear and front x, and their radius.
-type Shape = { body: XY[]; cabin: [XY, XY, XY, XY]; windows: [number, number][]; wheels: [number, number]; r: number; colour: number };
+// belt: the body's top edge, rear to front. sill: its bottom. roof: the line of the glass and roof, rear to front.
+// r: wheel radius. half: half the body's width.
+export type Shape = { belt: XY[]; sill: number; roof: XY[]; wheels: [number, number]; r: number; half: number; colour: number };
 
 const SEDAN: Shape = {
-  body: [[-2.1, 0.4], [-2.12, 0.92], [-1.95, 1.04], [-1.2, 1.07], [0.95, 1.02], [1.85, 0.9], [2.08, 0.72], [2.1, 0.4]],
-  cabin: [[-1.6, 1.03], [-0.85, 1.5], [0.2, 1.52], [1.05, 1]], windows: [[0.1, 0.48], [0.54, 0.9]], wheels: [-1.3, 1.3], r: 0.38, colour: 0x0f6b4f,
+  belt: [[-2.15, 0.98], [-1.75, 1.05], [-0.9, 1.02], [0.9, 1], [1.6, 0.92], [2.15, 0.74]], sill: 0.27,
+  roof: [[-1.9, 1], [-1.05, 1.41], [-0.2, 1.52], [0.45, 1.44], [1.25, 0.94]], wheels: [-1.3, 1.34], r: 0.39, half: 0.95, colour: 0xe4573d,
 };
 const SHAPES: Record<string, Shape> = {
   small: {
-    body: [[-1.65, 0.4], [-1.7, 1], [-1.58, 1.1], [0.85, 1.06], [1.5, 0.92], [1.68, 0.72], [1.68, 0.4]],
-    cabin: [[-1.62, 1.06], [-1.35, 1.6], [0.1, 1.63], [0.95, 1.03]], windows: [[0.08, 0.46], [0.53, 0.9]], wheels: [-1.08, 1.08], r: 0.36, colour: 0xf2a516,
+    belt: [[-1.7, 1], [-1.35, 1.08], [0.75, 1.02], [1.3, 0.94], [1.7, 0.77]], sill: 0.28,
+    roof: [[-1.66, 1], [-1.42, 1.48], [-0.6, 1.66], [0.2, 1.57], [1.05, 0.96]], wheels: [-1.08, 1.12], r: 0.37, half: 0.86, colour: 0xffc22e,
   },
   sedan: SEDAN,
   suv: {
-    body: [[-2.15, 0.52], [-2.22, 1.18], [-2.1, 1.28], [0.95, 1.26], [2.02, 1.14], [2.2, 0.92], [2.2, 0.52]],
-    cabin: [[-2.12, 1.24], [-1.88, 1.86], [0.15, 1.89], [0.98, 1.23]], windows: [[0.06, 0.28], [0.33, 0.6], [0.65, 0.92]], wheels: [-1.35, 1.4], r: 0.48, colour: 0x4a5058,
+    belt: [[-2.18, 1.18], [-1.7, 1.27], [0.9, 1.23], [1.7, 1.13], [2.18, 0.94]], sill: 0.42,
+    roof: [[-2.12, 1.18], [-1.86, 1.74], [-0.9, 1.9], [0.2, 1.83], [1.1, 1.16]], wheels: [-1.35, 1.4], r: 0.49, half: 1, colour: 0x1f7a8c,
   },
   van: {
-    body: [[-2.3, 0.42], [-2.34, 1.2], [-2.24, 1.28], [1.55, 1.26], [2.2, 1.02], [2.32, 0.76], [2.32, 0.42]],
-    cabin: [[-2.28, 1.24], [-2.2, 2], [1, 2.03], [1.75, 1.22]], windows: [[0.05, 0.3], [0.35, 0.6], [0.66, 0.92]], wheels: [-1.45, 1.5], r: 0.4, colour: 0x2f6fb5,
+    belt: [[-2.35, 1.16], [-1.9, 1.24], [1.4, 1.18], [2, 1], [2.35, 0.8]], sill: 0.32,
+    roof: [[-2.32, 1.16], [-2.16, 1.94], [-1.2, 2.1], [0.9, 2.05], [2, 0.98]], wheels: [-1.5, 1.55], r: 0.41, half: 0.98, colour: 0xe8eef0,
   },
 };
 export const shapeOf = (vehicle: string): Shape => SHAPES[vehicle] ?? SEDAN;
 
-// The whole body outline: the upper line, then back along the bottom with an arch cut over each wheel.
-export function bodyOutline({ body, wheels, r }: Shape): XY[] {
-  const arch = (cx: number): XY[] => Array.from({ length: 11 }, (_, i) => {
-    const a = (i / 10) * Math.PI, R = r + 0.07;
-    return [cx + Math.cos(a) * R, Math.max(body[0][1], r + Math.sin(a) * R)];
-  });
-  return [...body, ...arch(wheels[1]), ...arch(wheels[0])];
+// The height of a line of points at x: a smooth curve through them that never bulges past one (monotone cubic).
+export function lineAt(p: XY[], x: number): number {
+  const last = p.length - 1;
+  if (x <= p[0][0]) return p[0][1];
+  if (x >= p[last][0]) return p[last][1];
+  const rise = (i: number) => (p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]);
+  const slope = (i: number) => {
+    if (i === 0 || i === last) return rise(i ? i - 1 : 0);
+    const a = rise(i - 1), b = rise(i);
+    return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+  };
+  const i = p.findIndex(([px]) => px > x) - 1, w = p[i + 1][0] - p[i][0], u = (x - p[i][0]) / w;
+  return (1 + 2 * u) * (1 - u) ** 2 * p[i][1] + u * (1 - u) ** 2 * w * slope(i)
+    + u * u * (3 - 2 * u) * p[i + 1][1] + u * u * (u - 1) * w * slope(i + 1);
 }
 
-// Side windows: panes inside the cabin's four corners, leaving pillars, sill and roof.
-export function windowPanes({ cabin: [rb, rt, ft, fb], windows }: Shape): XY[][] {
-  const mix = (a: XY, b: XY, k: number): XY => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-  const at = (u: number, v: number) => mix(mix(rb, fb, u), mix(rt, ft, u), v);
-  return windows.map(([a, b]) => [at(a, 0.14), at(a, 0.8), at(b, 0.8), at(b, 0.14)]);
+// A slice across the vehicle, u from the rear (0) to the front (1): where it is, its bottom, top and half its width.
+// The ends close in a tight curve, as bumpers do.
+export type Slice = { x: number; lo: number; hi: number; half: number };
+const closing = (u: number, n: number) => Math.max(0, 1 - Math.abs(2 * u - 1) ** n) ** (1 / n);
+export function bodySlice({ belt, sill, half }: Shape, u: number): Slice {
+  const x = belt[0][0] + (belt.at(-1)![0] - belt[0][0]) * u, top = lineAt(belt, x);
+  const mid = (top + sill) / 2, h = ((top - sill) / 2) * closing(u, 11);
+  return { x, lo: mid - h, hi: mid + h, half: half * closing(u, 7) };
 }
+export function roofSlice({ roof, half }: Shape, u: number): Slice {
+  const x = roof[0][0] + (roof.at(-1)![0] - roof[0][0]) * u, lo = Math.min(roof[0][1], roof.at(-1)![1]) - 0.12;
+  return { x, lo, hi: lineAt(roof, x), half: half * 0.88 * closing(u, 14) };
+}
+
+// Side views as outlines, their points closer together at the ends, where they curve most.
+const CUTS = Array.from({ length: 49 }, (_, i) => (1 - Math.cos((i / 48) * Math.PI)) / 2);
+export const bodyOutline = (s: Shape): XY[] => {
+  const cuts = CUTS.map((u) => bodySlice(s, u));
+  return [...cuts.map(({ x, hi }): XY => [x, hi]), ...cuts.toReversed().map(({ x, lo }): XY => [x, lo])];
+};
+export const roofLine = (s: Shape): XY[] => CUTS.map((u) => { const { x, hi } = roofSlice(s, u); return [x, hi]; });

@@ -7,30 +7,38 @@ import RoadScene from "./RoadScene";
 import { useRouteShape } from "./useRouteShape";
 import { LiveMap } from "./LiveMap";
 import { MAPS_KEY, useMapsBroken } from "./maps";
+import type { Shot } from "./scene";
+import { PILL, PLATE } from "./styles";
 import { Button, Icon, Notice } from "./ui";
-import { LandingExtras, LandingForm } from "./Landing";
+import { About, LandingExtras, LandingForm } from "./Landing";
 import { Questions, allAnswered } from "./Questions";
 import { Result } from "./Result";
+import { AdSlot } from "./AdSlot";
 import { routeLabel } from "./format";
 import { useTrip, type Screen } from "./useTrip";
 import type { ErrorKey, TripInput } from "@/lib/input.ts";
 import { CurrencyProvider, useLocale, useT } from "@/i18n/I18n.tsx";
 import { LIMITS, currencyOf, hasPlace, sceneryOf } from "@/lib/data.ts";
-import { LANGUAGE_NAMES, LOCALES } from "@/i18n/locales.ts";
+import { LANGUAGE_NAMES, LOCALES, type Locale } from "@/i18n/locales.ts";
 
-// How far through the journey the toy car is on each screen (0 = start, 1 = destination). null = not started.
+// How far through the journey the car is on each screen (0 = start, 1 = destination). null = not started.
 // Calculating stops just short of the destination sign, so it is in view.
 function sceneTarget(screen: Screen, step: number): number | null {
-  if (screen === "questions") return 0.22 + step * 0.2;
-  return ({ landing: null, calc: 0.95, result: 1, error: 0.5 } as const)[screen];
+  if (screen === "questions") return 0.22 + step * 0.16;
+  return ({ landing: null, opening: null, calc: 0.95, result: 1, error: 0.5 } as const)[screen];
 }
 
-const CALC_STEP_MS = 450;
+// Each screen has its own camera: low at sunrise, beside the car, its showroom side for the vehicle question, high over
+// the land for the stay, and a chase into the evening while the estimate is worked out.
+const sceneShot = (screen: Screen, step: number): Shot =>
+  screen === "questions" ? (["ride", "show", "ride", "high", "ride"] as const)[step] : ({ landing: "open", opening: "open", calc: "chase", result: "chase", error: "ride" } as const)[screen];
+
+const CALC_STEP_MS = 650;
 
 // Each step shows a spinner, then a tick: the wait reads as progress (Hooked: anticipation before the reward).
 function Calculating({ trip }: { trip: TripInput }) {
   const t = useT();
-  const steps = [t.calc.road(routeLabel(t, trip)), t.calc.tolls, t.calc.stay(trip.travellers)];
+  const steps = [t.calc.road(routeLabel(t, trip)), t.calc.tolls, t.calc.stay(trip.travellers, trip.stay === "hotel" && trip.nights > 0, trip.meals !== "none" || trip.food != null)];
   const [done, setDone] = useState(0);
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setTimeout(() => setDone(steps.length), 0); return; }
@@ -38,16 +46,20 @@ function Calculating({ trip }: { trip: TripInput }) {
     return () => clearInterval(id);
   }, [steps.length]);
   return (
-    <div>
-      <div className="w-full flex flex-col gap-3">
-        <h2 className="font-display text-2xl font-semibold m-0">{t.calc.title}</h2>
-        <ol className="m-0 p-0 list-none flex flex-col gap-3" aria-live="polite">
+    <div className="flex flex-col gap-6">
+      <h1 className="font-display text-[32px] leading-9 font-extrabold tracking-tight text-balance m-0">{t.calc.title}</h1>
+      <div className="relative">
+        {/* A strip of road beside the steps, its middle line running until they are done. */}
+        <span className="absolute inset-y-0 start-0 w-12 rounded-2xl bg-brand" aria-hidden="true"><span className="lane absolute inset-y-2 left-1/2 w-1 -translate-x-1/2" /></span>
+        <ol className="relative m-0 flex list-none flex-col p-0" aria-live="polite">
           {steps.map((c, i) => (
-            <li key={c} className={`flex items-center gap-3 rounded-xl border bg-raised px-4 py-3 transition ${i < done ? "border-brand" : "border-line"}`}>
-              <span className="grid size-6 place-items-center text-brand" aria-hidden="true">
-                {i < done ? <Icon name="check" /> : <span className={`size-4 rounded-full border-2 border-brand border-t-transparent ${i === done ? "animate-spin" : "opacity-30"}`} />}
+            <li key={c} className="flex min-h-20 items-center gap-5">
+              <span className="grid w-12 flex-none place-items-center" aria-hidden="true">
+                <span className={`grid size-8 place-items-center rounded-full transition-all duration-300 ${i < done ? "bg-go text-ink" : i === done ? "scale-110 bg-raised text-brand" : "scale-75 bg-raised/50"}`}>
+                  {i < done && <Icon name="check" />}
+                </span>
               </span>
-              <span className={i <= done ? "" : "text-muted"}>{c}</span>
+              <span className={`text-lg transition-colors ${i <= done ? "font-bold" : "text-muted"}`}>{c}</span>
               <span className="sr-only">{i < done ? t.calc.done : ""}</span>
             </li>
           ))}
@@ -84,13 +96,13 @@ function TripError({ errors, retry, home }: { errors: ErrorKey[]; retry: () => v
 }
 
 // Links to the same trip in each other language (the query carries the trip, so it comes along).
-function LanguageSwitch() {
+function LanguageSwitch({ carry }: { carry: (to: Locale) => void }) {
   const t = useT(), locale = useLocale(), router = useRouter();
   return (
-    <nav aria-label={t.languageLabel} className="ms-auto flex gap-1">
+    <nav aria-label={t.languageLabel} className="ms-auto flex gap-2">
       {LOCALES.filter((l) => l !== locale).map((l) => (
-        <a key={l} href={`/${l}`} lang={l} className="min-h-11 inline-flex items-center rounded-xl px-3 text-sm font-semibold text-brand hover:bg-brand-soft no-underline"
-          onClick={(e) => { e.preventDefault(); router.push(`/${l}${location.search}`); }}>
+        <a key={l} href={`/${l}`} lang={l} className={PILL}
+          onClick={(e) => { e.preventDefault(); carry(l); router.push(`/${l}${location.search}`); }}>
           {LANGUAGE_NAMES[l]}
         </a>
       ))}
@@ -116,16 +128,18 @@ export default function TripApp() {
   useTopOfScreen(t.screen, t.step);
   const d = useT(), locale = useLocale();
   const landing = t.screen === "landing";
-  // Every screen but the result: the road drives behind, the screen's content sits on the right.
-  // The result has its own route map; the toy road would be a second picture of the same thing.
-  const stage = t.screen !== "result";
-  // The scene follows the real route, and looks like where it ends (mountains when Google's elevation says so).
-  const shape = useRouteShape(t.trip);
+  // The page's HTML is the first screen; for a link it stays hidden until React has the link's own (layout.tsx).
+  useEffect(() => { if (t.screen !== "landing" || !new URLSearchParams(location.search).has("from")) delete document.documentElement.dataset.opening; }, [t.screen]);
+  // Every screen but the result: the road (or the map) fills the window, the screen's content sits in one panel, at the
+  // side on wide screens and rising from the bottom on phones. The result has its own map and starts with the answer.
+  const stage = t.screen !== "result" && t.screen !== "opening";
+  // The scene follows the real route, with the plains, hills, cities and motorways it really has.
+  const shape = useRouteShape(t.trip, stage);
   const end = shape?.places.at(-1) ?? [t.trip.from].find(hasPlace);
-  const scenery = end ? sceneryOf(end, shape?.hills.at(-1) ?? false) : "temperate";
+  const scenery = end ? sceneryOf(end) : "temperate";
   const road = shape?.options[t.pick] ?? shape?.options[0];
-  const sceneRoute = useMemo(() => (shape && road ? { line: road.line, at: road.at, names: shape.places.map((p) => p.name) } : null), [shape, road]);
-  const routes = useMemo(() => shape?.options.map((o) => o.line) ?? [], [shape]);
+  const sceneRoute = useMemo(() => (shape && !shape.pending && road ? { line: road.line, at: road.at, names: shape.places.map((p) => p.name), land: road.land } : null), [shape, road]);
+  const routes = useMemo(() => shape?.options.filter((o) => o.km != null).map((o) => o.line) ?? [], [shape]);
   // The planner shows the real map once there is a trip to show (and a browser key for Google Maps); the toy
   // road drives behind every other screen.
   const mapsBroken = useMapsBroken();
@@ -135,53 +149,67 @@ export default function TripApp() {
   return (
     // Money on every screen is in the currency of the trip's country.
     <CurrencyProvider currency={currencyOf(t.trip.country)}>
-    <div className="min-h-screen flex flex-col">
-      <header className="relative z-10 h-16 flex items-center px-4 sm:px-8 border-b border-line bg-raised">
-        <Link href={`/${locale}`} onClick={t.top} className="font-display text-xl font-bold text-ink no-underline">{d.appName}</Link>
-        <LanguageSwitch />
+    <div className="group relative min-h-svh flex flex-col">
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 p-4 sm:px-8 sm:py-5">
+        <Link href={`/${locale}`} onClick={t.top} className={PLATE}>{d.appName}</Link>
+        <LanguageSwitch carry={t.carry} />
       </header>
 
       {stage && (
-        <section className="relative isolate flex flex-1 min-h-[640px] overflow-hidden">
-          {/* Pinned to the window, not the page: adding a stop or changing screen changes the page's height,
-              and resizing the 3D picture would blank it for a frame and zoom it (a flicker). */}
-          {mapped && shape ? (
-            // Beside the form on wide screens (up to the form's edge), above it on phones.
-            <div className="fixed inset-x-0 top-16 -z-10 h-44 sm:h-52 lg:bottom-0 lg:h-auto lg:end-[max(588px,calc(50%-10px))]">
-              <LiveMap places={shape.places} routes={routes} pick={t.pick} onPick={t.setPick} edit={edit} label={routeLabel(d, t.trip)} />
+        <section className="relative isolate flex min-h-svh flex-1 overflow-clip">
+          {/* Pinned to the window, not the page: a taller question must not resize the picture (it would blank for a
+              frame). It reaches a little under the panel's round corners. */}
+          <div className={`fixed inset-x-0 top-0 -z-10 ${landing ? "h-[53svh]" : "h-[39svh]"} lg:bottom-0 lg:h-auto lg:end-[calc(var(--panel)-40px)]`}>
+            {mapped && shape
+              ? <div className="appear h-full w-full"><LiveMap busy={shape.pending} places={shape.places} routes={routes} pick={t.pick} onPick={t.setPick} edit={edit} label={routeLabel(d, t.trip)} /></div>
+              : <RoadScene target={sceneTarget(t.screen, t.step)} shot={sceneShot(t.screen, t.step)} vehicle={t.trip.vehicle} scenery={scenery} route={sceneRoute} />}
+          </div>
+          {/* Clicks pass through the empty part of the page to the map behind; only the panel takes them. */}
+          <main className="pointer-events-none flex w-full flex-1 flex-col lg:flex-row">
+            <div className={`flex-none px-5 pt-20 sm:px-8 lg:h-auto lg:flex-1 lg:px-12 lg:pt-28 ${landing ? "h-[48svh]" : "h-[34svh]"}`}>
+              {landing && (
+                <div className={mapped ? "sr-only" : "flex max-w-[620px] flex-col gap-3 lg:gap-5"}>
+                  <h1 className="headline m-0 font-display text-[clamp(2.25rem,9.5vw,3.25rem)] leading-[1.02] font-extrabold tracking-[-0.035em] text-balance lg:text-[clamp(3.5rem,5.4vw,5.75rem)]">{d.landing.title}</h1>
+                  <p className="m-0 max-w-[36ch] whitespace-pre-line font-semibold lg:text-xl">{d.landing.sub}</p>
+                </div>
+              )}
             </div>
-          ) : (
-            <>
-              <div className="fixed inset-0 -z-10">
-                <RoadScene target={sceneTarget(t.screen, t.step)} wide vehicle={t.trip.vehicle} scenery={scenery} route={sceneRoute} />
+            <div className="panel-in pointer-events-auto flex w-full flex-1 flex-col rounded-t-[32px] bg-raised px-5 pt-7 shadow-[0_0_60px_rgb(6_43_54/0.25)] sm:px-10 lg:w-(--panel) lg:flex-none lg:rounded-none lg:rounded-s-[40px] lg:pt-24">
+              <div className={`mx-auto flex w-full max-w-[600px] flex-1 flex-col ${landing ? "gap-8 pb-10 lg:justify-center" : t.screen === "questions" ? "" : "pb-10 lg:justify-center"}`}>
+                {landing && <LandingForm key={t.resets} trip={t.trip} update={t.update} start={() => t.start(t.editing && allAnswered(t.trip))} editing={t.editing && allAnswered(t.trip)} problem={shape?.problem} pending={!!shape?.pending} road={road ?? null} />}
+                {t.screen === "questions" && <Questions km={road?.km ?? null} step={t.step} trip={t.trip} update={t.update} next={t.next} back={t.back} skip={t.calculate} editing={t.editing} />}
+                {t.screen === "calc" && <Calculating trip={t.trip} />}
+                {t.screen === "error" && <h1 className="sr-only">{t.errors.includes("badLink") ? d.error.badLinkTitle : d.error.title}</h1>}
+                {t.screen === "error" && <TripError errors={t.errors} retry={t.calculate} home={t.home} />}
+                {landing && <LandingExtras open={t.openRecent} opening={t.opening} />}
               </div>
-              {/* Keeps the content readable over the moving road: from the right on wide screens, from the bottom on phones. */}
-              <div className="fixed inset-0 -z-10 bg-gradient-to-t from-surface from-45% via-surface/90 via-72% to-surface/0 lg:bg-gradient-to-l lg:rtl:bg-gradient-to-r lg:from-surface/95 lg:from-40% lg:via-surface/70 lg:via-50% lg:to-surface/0 lg:to-62%" />
-            </>
-          )}
-          {/* Clicks pass through the empty part of the page to the map behind; only the content takes them. */}
-          <main className="pointer-events-none mx-auto flex w-full max-w-[1180px] flex-1 justify-end p-4 pt-48 sm:p-8 sm:pt-56 lg:pt-8">
-            <div key={t.screen} className="flex w-full max-w-[540px] flex-col justify-end gap-8 lg:justify-center [&>*]:pointer-events-auto">
-              {landing && <LandingForm trip={t.trip} update={t.update} start={() => t.start(t.editing && allAnswered(t.trip))} editing={t.editing && allAnswered(t.trip)} roads={shape?.options ?? []} pick={t.pick} setPick={t.setPick} />}
-              {t.screen === "questions" && <Questions step={t.step} trip={t.trip} update={t.update} next={t.next} back={t.back} skip={t.calculate} editing={t.editing} />}
-              {t.screen === "calc" && <Calculating trip={t.trip} />}
-              {t.screen === "error" && <TripError errors={t.errors} retry={t.calculate} home={t.home} />}
-              {landing && <LandingExtras />}
             </div>
           </main>
         </section>
       )}
 
+      {landing && <About />}
+      {landing && <div className="relative z-10 bg-surface"><div className="mx-auto w-full max-w-[1280px] px-5 pb-12 empty:hidden sm:px-8"><AdSlot at="home" /></div></div>}
+
+      {/* A shared link on its way to its estimate: the colour the estimate opens on, nothing to look at and lose. */}
+      {t.screen === "opening" && (
+        <main className="on-petrol flex flex-1 flex-col items-center justify-center gap-5 bg-brand" role="status">
+          <span className="lane-x h-1.5 w-40 rounded-full" aria-hidden="true" />
+          <h1 className="m-0 text-xl font-bold">{d.landing.loading}</h1>
+        </main>
+      )}
+
       {t.screen === "result" && t.plan && t.option && (
-        <main className="w-full max-w-[1180px] mx-auto p-4 sm:p-8 flex flex-1">
+        <main className="flex w-full flex-1 flex-col">
           <Result plan={t.plan} option={t.option} pick={t.pick} setPick={t.setPick} trip={t.trip} edit={t.edit} editRoute={t.editRoute} editAnswer={t.editAnswer} />
         </main>
       )}
 
-      <footer className="relative bg-surface border-t border-line px-4 sm:px-8 py-4 text-xs text-muted">
+      {(landing || t.screen === "result") && <footer className="relative z-10 bg-surface border-t border-line px-5 sm:px-8 pt-5 pb-5 group-has-[[data-sticky-total]]:pb-24 text-xs leading-relaxed text-muted">
         {d.footer.before}<a href="https://www.openstreetmap.org/copyright" className="underline" target="_blank" rel="noopener">{d.footer.osm}</a>{d.footer.after}{" "}
-        <a href={`/${locale}/sources`} target="_blank" className="inline-flex min-h-11 items-center font-semibold text-brand underline">{d.sources.link}</a>
-      </footer>
+        <a href={`/${locale}/sources`} target="_blank" className="inline-flex min-h-11 items-center font-semibold text-brand underline">{d.sources.link}</a>{" "}
+        <a href={`/${locale}/privacy`} target="_blank" className="ms-4 inline-flex min-h-11 items-center font-semibold text-brand underline">{d.privacy}</a>
+      </footer>}
     </div>
     </CurrencyProvider>
   );

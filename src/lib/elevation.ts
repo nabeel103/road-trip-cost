@@ -52,12 +52,36 @@ export const placeHills = (places: Point[]): Promise<boolean[]> =>
     });
   });
 
-// The share of a road (0–1) that climbs or drops through hills, sampled about every kilometre (at most MAX_SAMPLES).
-export const hillShare = (line: LatLng[], km: number): Promise<number> => {
+// Heights along a road (metres), about every kilometre (at most MAX_SAMPLES). Empty without elevation data.
+const roadHeights = (line: LatLng[], km: number): Promise<number[]> => {
   const path = encodePolyline(resampleLine(line, PATH_POINTS));
-  return cached(`hillshare:${path}`, 0, async () => {
-    if (line.length < 2) return 0;
+  return cached(`heights:${path}`, [], async () => {
+    if (line.length < 2) return [];
     const e = await google({ path: `enc:${path}`, samples: String(Math.min(MAX_SAMPLES, Math.max(2, Math.round(km)))) });
-    return e.length ? hillShareOf(e, km) : null;
+    return e.length ? e.map(Math.round) : null;
   });
 };
+
+// The share of a road (0–1) that climbs or drops through hills.
+export const hillShare = async (line: LatLng[], km: number) => hillShareOf(await roadHeights(line, km), km);
+
+// How much the ground rises and falls around each road (metres), at n points evenly spaced along it. Measured to the
+// sides too: a valley road is level, the mountains stand beside it. One request for every road together (Google takes
+// 512 spots: 3 roads × 41 points × 4 sides); the heights on the road itself are the ones hillShare already asked for.
+export async function roadRelief(roads: { line: LatLng[]; km: number }[], n: number): Promise<number[][]> {
+  const points = roads.map((r) => resampleLine(r.line, n));
+  const [heights, sides] = await Promise.all([
+    Promise.all(roads.map((r) => roadHeights(r.line, r.km))),
+    cached<number[]>(`sides:${points.map(encodePolyline).join(";")}`, [], async () => {
+      const e = await google({ locations: `enc:${encodePolyline(points.flat().flatMap(([lat, lng]) => ring({ lat, lng }).slice(1)))}` });
+      return e.length ? e.map(Math.round) : null;
+    }),
+  ]);
+  let at = 0;
+  return points.map((road, r) => road.map((_, i) => {
+    const spots = sides.slice(at, (at += 4)), on = heights[r][Math.round((i / Math.max(1, road.length - 1)) * (heights[r].length - 1))];
+    if (!spots.length) return 0;
+    if (on != null) spots.push(on);
+    return Math.max(...spots) - Math.min(...spots);
+  }));
+}

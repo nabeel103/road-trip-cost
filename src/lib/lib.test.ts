@@ -4,10 +4,14 @@ import assert from "node:assert/strict";
 import { computeTrip, repriceTrip } from "./cost.ts";
 import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
 import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
-import { roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, movedPlace, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
+import { LAND_POINTS, roadLand, roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, navigateUrl, movedPlace, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
 import { NoRouteError, RoutingError, bestMotorwayVia, getRoutes, googleToll, withMotorwayOption } from "./routing.ts";
 import { exactFirst } from "./places.ts";
+import { currentPrice, newestPerFuel, todayInPakistan } from "./fuel.ts";
+import { hillShare, roadRelief } from "./elevation.ts";
 import { TOP_SPEED, drive } from "../components/drive.ts";
+import { FLAT, LOOKS, LOOP, along, hourOf, landHeight, lightAt, terrain } from "../components/land.ts";
+import { bodyOutline, lineAt, roofLine, shapeOf } from "../components/vehicleShapes.ts";
 import plazaSeed from "./plazas.seed.json" with { type: "json" };
 import { ur } from "../i18n/ur.ts";
 import { withCurrency } from "../i18n/locales.ts";
@@ -27,7 +31,7 @@ const P = (id: string) => PLACES[id];
 const petrol: FuelPrice = { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA", sourceUrl: "" };
 const m2: TollRoad = { ref: "M-2", name: "M-2", lengthKm: 359, fares: { car: 1430, wagon: 2390 }, verifiedOn: "2026-07-06", sourceUrl: null };
 const ref: RefData = { fuel: [petrol], roads: [m2], plazas: [] };
-const base: TripInput = { country: "PK", from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", model: null, fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, style: "std", roomRate: null, food: null, fuelPrice: null, extra: 0, hire: false, month: null };
+const base: TripInput = { country: "PK", from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", model: null, fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, stay: "hotel", style: "std", meals: null, roomRate: null, food: null, fuelPrice: null, octane: 0, octanePrice: null, extra: 0, hire: false, month: null };
 const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noFare: [], noRoadNames: false, unknown: false });
 // A trip in Germany: no figures of our own there, so the traveller's prices are required.
 const berlin = { name: "Berlin", lat: 52.52, lng: 13.405 }, munich = { name: "Munich", lat: 48.137, lng: 11.575 };
@@ -44,6 +48,29 @@ test("cost: fuel, food, stay, parking, per person", () => {
   assert.equal(by.parking, 900);
   assert.equal(r.total, by.fuel + 3160 + 30000 + 36000 + 900);
   assert.equal(r.perPerson, Math.round(r.total / 5));
+});
+
+test("cost: staying with family has no hotel; food follows how they eat", () => {
+  const by = (patch: Partial<TripInput>) => amounts(computeTrip({ ...base, ...patch }, { km: 880, fuel: petrol, fuelFactor: 1, tolls: noTolls() }).lines);
+  assert.equal(by({ stay: "own" }).stay, 0);
+  assert.equal(by({ stay: "own" }).food, 5 * 3 * 2000); // only the hotel goes
+  assert.equal(by({ meals: "cmf" }).food, 5 * 3 * 3500);
+  assert.equal(by({ meals: "cmf" }).stay, by({}).stay); // food no longer moves the hotel
+  assert.equal(by({ meals: "home" }).food, 5 * 3 * 600);
+  assert.equal(by({ meals: "none", nights: 6 }).food, 0);
+  assert.equal(by({ meals: "none", food: 700 }).food, 5 * 3 * 700); // a typed budget wins
+  // Links: both come back; older links without them mean a hotel.
+  const back = (patch: Partial<TripInput>) => parseTripInput(fromQuery(new URLSearchParams(toQuery({ ...base, ...patch }))));
+  const own = back({ stay: "own", meals: "none" });
+  assert.ok(own.ok && own.input.stay === "own" && own.input.meals === "none");
+  const old = back({});
+  assert.ok(old.ok && old.input.stay === "hotel" && old.input.meals === null);
+  assert.equal(parseTripInput({ ...fromQuery(new URLSearchParams(toQuery(base))), meals: "banquet" }).ok, false);
+  assert.ok(back({ country: "TH", fuelPrice: 38, stay: "own", meals: "none" }).ok); // abroad: no food price needed either
+  assert.equal(back({ country: "TH", fuelPrice: 38, stay: "own" }).ok, false);
+  // Abroad: no hotel price needed when there is no hotel.
+  assert.ok(back({ ...abroad, stay: "own", roomRate: null }).ok);
+  assert.equal(back({ ...abroad, roomRate: null }).ok, false);
 });
 
 test("cost: hill factor raises fuel and marks it as an estimate", () => {
@@ -187,11 +214,10 @@ test("hills: the share of a road that climbs or drops 2% or more", () => {
 });
 
 test("scene scenery: mountains from elevation, otherwise the latitude's climate", () => {
-  assert.equal(sceneryOf(P("murree"), true), "mountain");
-  assert.equal(sceneryOf(P("lahore"), false), "temperate");
-  assert.equal(sceneryOf({ lat: 13.75, lng: 100.5 }, false), "tropical"); // Bangkok
-  assert.equal(sceneryOf({ lat: 59.91, lng: 10.75 }, false), "cold"); // Oslo
-  assert.equal(sceneryOf({ lat: 51.5, lng: -0.13 }, false), "temperate"); // London
+  assert.equal(sceneryOf(P("lahore")), "temperate");
+  assert.equal(sceneryOf({ lat: 13.75, lng: 100.5 }), "tropical"); // Bangkok
+  assert.equal(sceneryOf({ lat: 59.91, lng: 10.75 }), "cold"); // Oslo
+  assert.equal(sceneryOf({ lat: 51.5, lng: -0.13 }), "temperate"); // London
 });
 
 test("polyline: encode is decode's inverse; resampling keeps the ends and spaces points evenly", () => {
@@ -300,6 +326,13 @@ test("ways to save: priced with the real maths, biggest first, no road tip when 
   assert.deepEqual(tips.map((t) => t.kind), ["night", "style", "route"]); // biggest saving first
   assert.ok(tips.some((t) => t.kind === "route" && t.save === 2260));
   assert.ok(!waysToSave(base, [opt(2860), opt(600, ["M-9"])], 0).some((t) => t.kind === "route"));
+  const kinds = (patch: Partial<TripInput>) => waysToSave({ ...base, ...patch }, [{ ...opt(0), result: computeTrip({ ...base, ...patch }, { km: 752, fuel: petrol, fuelFactor: 1, tolls: noTolls() }) }], 0).map((t) => t.kind);
+  assert.ok(kinds({ stay: "own" }).includes("food") && !kinds({ stay: "own" }).includes("style")); // no hotel to make cheaper
+  assert.ok(kinds({ meals: "home" }).includes("hotel")); // the food is as cheap as it gets
+  // Abroad only the traveller's own prices count: no tip may swap them for our rupee figures.
+  const abroad = { ...base, country: "DE", roomRate: 90, food: 30, fuelPrice: 1.8 };
+  const de = [{ ...opt(0), result: computeTrip(abroad, { km: 300, fuel: null, fuelFactor: 1, tolls: noTolls(0) }) }];
+  assert.deepEqual(waysToSave(abroad, de, 0).map((t) => t.kind), ["night", "share"]);
   assert.ok(waysToSave({ ...base, style: "eco", nights: 0 }, [opt(0)], 0).every((t) => t.kind === "share"));
 });
 
@@ -343,6 +376,31 @@ test("store: memory fallback counts, expires and caches JSON", async () => {
   assert.deepEqual(await getJSON("t:json"), { a: 1 });
   await setJSON("t:old", 1, -1); // already expired
   assert.equal(await getJSON("t:old"), null);
+});
+
+test("fuel API: newest price in effect, skipping tomorrow's and misread rows", () => {
+  const row = (effectiveDate: string, pricePkr: unknown, unit = "litre") => ({ effectiveDate, pricePkr, unit });
+  const rows = [row("2026-12-25", 305), row("2026-12-29", 304), row("2026-12-28", 303), row("2026-12-30", 306), row("2026-12-29", 3.05), row("2026-12-29", "301"), row("2026-12-29", 294, "kg"), null];
+  const got = currentPrice(rows, "petrol", "2026-12-29");
+  assert.deepEqual([got?.price, got?.effectiveFrom], [304, "2026-12-29"]);
+  assert.equal(currentPrice(rows, "petrol", "2026-12-30")?.price, 306);
+  for (const bad of [{ error: "down" }, [], null]) assert.equal(currentPrice(bad, "petrol", "2026-12-30"), null);
+  assert.equal(todayInPakistan(new Date("2026-12-29T19:30:00Z")), "2026-12-30");
+});
+
+test("fuel: the newest price per fuel wins, and a stored one wins a tie", () => {
+  const at = (fuel: "petrol" | "diesel", price: number, effectiveFrom: string): FuelPrice => ({ ...petrol, fuel, price, effectiveFrom });
+  const got = newestPerFuel([at("diesel", 313, "2026-12-30"), at("petrol", 306, "2026-12-30"), at("petrol", 307, "2026-12-31"), at("diesel", 999, "2026-12-30")]);
+  assert.deepEqual(got.map((f) => [f.fuel, f.price]), [["petrol", 307], ["diesel", 313]]);
+});
+
+test("fuel: the traveller's own petrol price replaces ours, stays in the link, and clearing it brings ours back", () => {
+  const ours = computeTrip(base, { km: 600, fuel: petrol, fuelFactor: 1, tolls: noTolls() });
+  const typed = { ...base, fuelPrice: 320 }, own = repriceTrip(typed, ours, noTolls());
+  assert.deepEqual([own.fuelPrice, own.lines[0].amount, own.lines[0].trust], [320, 16000, "yours"]);
+  const back = parseTripInput(fromQuery(new URLSearchParams(toQuery(typed))));
+  assert.ok(back.ok && back.input.fuelPrice === 320);
+  assert.equal(repriceTrip(base, own, noTolls()).fuelPrice, petrol.price);
 });
 
 test("fuel: days since a price took effect", () => {
@@ -564,6 +622,72 @@ test("drive: pulls away gently, keeps to the top speed, and stops at its goal wi
   }
 });
 
+test("land: level beside the road whatever the country, and never below it", () => {
+  for (const looks of Object.values(LOOKS)) {
+    for (let i = 0; i < 400; i++) {
+      const [x, z] = [i * 13.7 - 2700, i * -7.3 + 900], shape = terrain(looks, (i % 11) / 10, (i % 3) / 2);
+      assert.equal(landHeight(shape, x, z, FLAT), 0);
+      const h = landHeight(shape, x, z, FLAT + i);
+      assert.ok(h >= 0 && h <= shape.roll + shape.peak);
+    }
+  }
+});
+
+test("along: between evenly spaced values, held at the ends; the loop joins up", () => {
+  assert.equal(along([0, 1, 0], 0.25), 0.5);
+  assert.equal(along([0.2, 1], -3), 0.2);
+  assert.equal(along([0.2, 1], 3), 1);
+  for (const xs of Object.values(LOOP)) { assert.equal(xs.length, 21); assert.equal(xs[0], xs.at(-1)); }
+});
+
+test("roadLand: city where the turns are, motorway on its long stretch, mountains from the ground around the road", () => {
+  const steps = [...Array.from({ length: 10 }, () => ({ ref: "Turn left", km: 1 })), { ref: "Merge onto M-2", km: 340 }, { ref: "Continue onto N-75", km: 50 }];
+  const land = roadLand(steps, Array.from({ length: LAND_POINTS }, (_, i) => (i < 30 ? 20 : i < 35 ? 430 : 1200)), [0, 1]);
+  assert.equal(land.town[0], 1);
+  assert.equal(land.town[20], 0); // out on the motorway
+  assert.equal(land.town.at(-1), 0.5); // the destination is at least a town
+  assert.deepEqual([land.fast[0], land.fast[20], land.fast.at(-1)], [0, 1, 0]);
+  assert.deepEqual([land.rise[0], land.rise[32], land.rise.at(-1)], [0, 0.5, 1]);
+  assert.ok(roadLand([], [], [0, 1]).rise.every((r) => r === 0)); // no elevation data: plains
+});
+
+test("lightAt: the day runs from sunrise to dusk with no gap between its hours", () => {
+  assert.equal(hourOf(null), 0);
+  assert.equal(hourOf(1), 1);
+  for (let h = 0; h <= 1.0001; h += 0.01) { const { a, b, k } = lightAt(h); assert.ok(a.at <= h + 1e-9 && b.at >= a.at && k >= 0 && k <= 1); }
+  assert.equal(lightAt(1).a.night, 1);
+});
+
+test("roadRelief: one request for the sides of every road, the road's own heights asked for once", async () => {
+  const { fetch } = globalThis, key = process.env.GOOGLE_MAPS_API_KEY, asked: URL[] = [];
+  process.env.GOOGLE_MAPS_API_KEY = "test";
+  // The road lies at 100 m; the ground beside the first road is at 100 m too, beside the second at 900 m.
+  globalThis.fetch = (async (u: string) => {
+    const url = new URL(u); asked.push(url);
+    const n = Number(url.searchParams.get("samples")), high = (i: number) => (n || i < 12 ? 100 : 900);
+    return Response.json({ status: "OK", results: Array.from({ length: n || 24 }, (_, i) => ({ elevation: high(i) })) });
+  }) as typeof globalThis.fetch;
+  try {
+    const roads = [{ line: [[1, 1], [1, 2]] as LatLng[], km: 111 }, { line: [[2, 1], [2, 1.5], [2, 2]] as LatLng[], km: 111 }];
+    for (const r of roads) assert.equal(await hillShare(r.line, r.km), 0);
+    const relief = await roadRelief(roads, 3);
+    assert.deepEqual(relief.map((r) => r.at(-1)), [0, 800]); // a level valley road still has its mountains
+    assert.equal(asked.filter((u) => u.searchParams.has("locations")).length, 1);
+    assert.equal(asked.length, 3);
+  } finally {
+    globalThis.fetch = fetch;
+    if (key == null) delete process.env.GOOGLE_MAPS_API_KEY; else process.env.GOOGLE_MAPS_API_KEY = key;
+  }
+});
+
+test("vehicle shapes: smooth lines pass through their points and every vehicle stands on its wheels", () => {
+  for (const id of ["small", "sedan", "suv", "van", "other"]) {
+    const s = shapeOf(id);
+    for (const [x, y] of s.belt) assert.ok(Math.abs(lineAt(s.belt, x) - y) < 1e-9);
+    for (const [x, y] of [...bodyOutline(s), ...roofLine(s)]) assert.ok(Number.isFinite(x) && y >= s.sill - 1e-9 && y < 2.2);
+  }
+});
+
 test("exactFirst: the place named exactly as typed leads, the rest keep their order", () => {
   const list = (...names: string[]) => names.map((main) => ({ id: main, main, secondary: "" }));
   assert.deepEqual(exactFirst(list("مریوان", "مری", "مریدکے"), "مری ").map((s) => s.main), ["مری", "مریوان", "مریدکے"]);
@@ -579,4 +703,30 @@ test("movedPlace: the first place is the start and the last the destination, wha
   assert.deepEqual(order(1, 0), [i, l, m]);
   assert.deepEqual([trip.from.name, trip.stops.length], [l, 1]); // the trip itself is left alone
   assert.equal(movedPlace({ ...trip, stops: [] }, 0, 1).from.name, m);
+});
+
+test("navigate: the Google Maps link keeps the start, the stops in order and the destination", () => {
+  const a = { name: "A", lat: 31.52, lng: 74.36, id: "idA" }, b = { name: "B", lat: 32.94, lng: 73.73 }, c = { name: "C", lat: 33.7, lng: 73.04, id: "idC" };
+  const q = new URL(navigateUrl([a, b, c])).searchParams;
+  assert.deepEqual([q.get("origin"), q.get("waypoints"), q.get("destination"), q.get("travelmode")], ["A", "32.94,73.73", "C", "driving"]);
+  assert.deepEqual([q.get("origin_place_id"), q.get("destination_place_id"), q.get("waypoint_place_ids")], ["idA", "idC", null]);
+  assert.equal(new URL(navigateUrl([b, a, c])).searchParams.get("waypoints"), "A");
+  assert.equal(new URL(navigateUrl([a, c])).searchParams.has("waypoints"), false);
+});
+
+test("some litres of hi-octane are counted at their own price, the rest at the petrol price", () => {
+  const litres = 600 / 12, own = { fuelFactor: 1, km: 600, fuel: petrol, tolls: noTolls() };
+  const mix = { ...base, octane: 5, octanePrice: 400 }, r = computeTrip(mix, own);
+  assert.equal(r.lines[0].amount, Math.round(5 * 400 + (litres - 5) * petrol.price));
+  assert.equal(r.octane, 5);
+  // Never more than the trip burns, and only with petrol.
+  assert.equal(computeTrip({ ...mix, octane: 90 }, own).lines[0].amount, litres * 400);
+  assert.equal(computeTrip({ ...mix, fuel: "diesel" }, own).octane, 0);
+  const link = (i: TripInput) => parseTripInput(fromQuery(new URLSearchParams(toQuery(i)))), back = link(mix);
+  assert.ok(back.ok && back.input.octane === 5 && back.input.octanePrice === 400);
+  const dropped = link({ ...mix, fuel: "diesel" });
+  assert.ok(dropped.ok && dropped.input.octane === 0 && dropped.input.octanePrice === null);
+  const noPrice = parseTripInput({ ...mix, octanePrice: null }), junk = parseTripInput({ ...mix, octane: -3 });
+  assert.ok(!noPrice.ok && noPrice.errors.includes("fuelPriceIn"));
+  assert.ok(!junk.ok && junk.errors.includes("octane"));
 });

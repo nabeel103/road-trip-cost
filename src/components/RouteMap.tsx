@@ -4,8 +4,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { Place } from "@/lib/data.ts";
 import type { LatLng } from "@/lib/tolls.ts";
+import { navigateUrl } from "@/lib/trip.ts";
 import { useT } from "@/i18n/I18n.tsx";
 import { LiveMap } from "./LiveMap";
+import { track } from "./track";
+import { Icon } from "./ui";
 import { MAPS_KEY, useMapsBroken } from "./maps";
 
 type Props = { places: Place[]; routes: LatLng[][]; pick: number; onPick: (i: number) => void; label: string; road: string; distance: string; time: string };
@@ -14,12 +17,18 @@ export function RouteMap(props: Props) {
   const t = useT();
   const broken = useMapsBroken(), live = !!MAPS_KEY && !broken;
   return (
-    <figure className="m-0 flex h-full w-full flex-col overflow-hidden rounded-3xl border border-line bg-raised">
+    <figure className="m-0 flex h-full w-full flex-col overflow-hidden rounded-3xl bg-raised text-ink">
       <div className="min-h-0 flex-1">{live ? <LiveMap places={props.places} routes={props.routes} pick={props.pick} onPick={props.onPick} label={props.label} /> : <PreviewMap {...props} />}</div>
-      <figcaption className="flex flex-wrap items-baseline gap-x-3 border-t border-line px-4 py-2.5">
-        <span className="font-semibold">{props.road}</span>
-        <span className="text-sm text-muted tabular">{t.map.summary(props.distance, props.time)}</span>
-        {!live && <span className="text-xs text-muted">{t.map.previewNote}</span>}
+      <figcaption className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:py-3">
+        <span className="flex flex-wrap items-baseline gap-x-3">
+        <span className="text-lg font-extrabold">{props.road}</span>
+        <span className="text-sm text-[#48626b] tabular">{t.map.summary(props.distance, props.time)}</span>
+        {!live && <span className="text-xs text-[#48626b]">{t.map.previewNote}</span>}
+        </span>
+        <a href={navigateUrl(props.places)} target="_blank" rel="noopener noreferrer" onClick={() => track("Navigate")} aria-label={t.map.navigateAria(props.label)}
+          className="inline-flex min-h-12 flex-none items-center justify-center gap-2 rounded-full bg-[#0c4a5b] px-5 font-bold text-white no-underline transition hover:bg-[#082f3a] active:scale-[.97]">
+          <Icon name="navigate" />{t.map.navigate}
+        </a>
       </figcaption>
     </figure>
   );
@@ -81,7 +90,7 @@ function PreviewDrawing({ places, label, w, h }: Pick<Props, "places" | "label">
         </g>
       </svg>
       <path d={d} fill="none" stroke="var(--surface-raised)" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
-      <path d={d} fill="none" stroke="var(--brand)" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} pathLength={1} className="draw" fill="none" stroke="var(--brand)" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
       {pts.map(([x, y], i) => {
         const last = i === pts.length - 1, end = i === 0 || last;
         const right = x < w - 140; // keep labels inside the card

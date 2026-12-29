@@ -25,27 +25,38 @@ export const mileageHint = (t: Dict, trip: Pick<TripInput, "vehicle" | "model" |
   return trip.vehicle === "other" || unitOf(trip.fuel) !== unitOf(typical.fuel) ? t.mileageHintOther : t.mileageHint(vehicleLabel(t, trip), t.kmPerL(typical.mileage));
 };
 
+export const stayLabel = (t: Dict, trip: Pick<TripInput, "nights" | "stay">) =>
+  trip.nights ? [t.nightsLabel(trip.nights), t.questions.stay.places[trip.stay].name].join(t.listSep) : t.nightsLabel(0);
 export const routeLabel = (t: Dict, trip: TripInput) => [trip.from, ...trip.stops, trip.to].map((p) => p.name).join(t.routeJoin);
 export const roadLabel = (t: Dict, road: string | null, roadName: string | null) =>
   road ? t.via(road.startsWith("M-") ? road : (t.roads[road] ?? roadName ?? road)) : t.mainRoute;
 
-export function savingText(t: Dict, s: Saving): { title: string; detail: string } {
+// km: how long the suggested road is, one way. Two roads can share a name ("via M-2").
+export function savingText(t: Dict, s: Saving, km: number | null): { title: string; detail: string } {
   if (s.kind === "share") return { title: t.saving.share, detail: t.saving.shareDetail(t.rs(s.perPerson), t.rs(s.now), t.rs(s.total)) };
-  const title = s.kind === "route" ? t.saving.route(roadLabel(t, s.road, s.roadName)) : t.saving[s.kind];
+  const title = s.kind === "route" ? t.saving.route(`${roadLabel(t, s.road, s.roadName)}${km == null ? "" : ` (${t.km(Math.round(km))})`}`) : t.saving[s.kind];
   return { title, detail: t.saving.save(t.rs(s.save)) };
 }
 
-export const costLabel = (t: Dict, line: CostLine, trip: TripInput) => (line.category === "fuel" ? t.fuels[trip.fuel] : t.categories[line.category]);
+// "5 L Hi-octane at Rs 360, 49 L Petrol at Rs 306". price: of the petrol.
+export const fuelMix = (t: Dict, litres: number, octane: number, octanePrice: number, price: number) =>
+  [[octane, "hioctane", octanePrice], [Math.round(litres) - octane, "petrol", price]].filter(([n]) => (n as number) > 0)
+    .map(([n, fuel, p]) => t.cost.mixPart(t.litres(Math.round((n as number) * 10) / 10, "L"), t.fuels[fuel as "petrol"], t.rs(p as number))).join(t.listSep);
+// What the fuel is called: a mix is just "Fuel".
+export const fuelName = (t: Dict, trip: Pick<TripInput, "fuel">, octane: number) => (octane ? t.categories.fuel : t.fuels[trip.fuel]);
+
+export const costLabel = (t: Dict, line: CostLine, trip: TripInput, r: TripResult) => (line.category === "fuel" ? fuelName(t, trip, r.octane) : t.categories[line.category]);
 
 export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInput, tollNames: string[], tollsKnown: boolean): string {
   switch (line.category) {
-    case "fuel": return t.cost.fuel(t.km(r.km), t.litres(Math.round(r.litres), unitOf(trip.fuel)), t.rs(r.fuelPrice), r.fuelFactor > 1 ? Math.round((r.fuelFactor - 1) * 100) : 0);
+    case "fuel": if (r.octane) return [t.km(r.km), fuelMix(t, r.litres, r.octane, trip.octanePrice!, r.fuelPrice)].join(t.listSep);
+      return t.cost.fuel(t.km(r.km), t.litres(Math.round(r.litres), unitOf(trip.fuel)), t.rs(r.fuelPrice), r.fuelFactor > 1 ? Math.round((r.fuelFactor - 1) * 100) : 0);
     case "toll": return tollNames.length ? [...new Set(tollNames)].join(t.listSep) : tollsKnown ? t.cost.noTolls : t.cost.unknownTolls;
     case "food": return t.cost.food(t.people(trip.travellers), t.days(r.days), t.rs(r.rates.foodPerPersonDay));
     case "stay": return trip.nights ? t.cost.stay(t.nights(trip.nights), t.rooms(r.rooms), t.rs(r.rates.roomPerNight)) + (r.peakSeason ? t.cost.peak : "") : t.cost.dayTrip;
     case "hire": return t.cost.hire(t.days(r.days), t.rs(r.rates.hirePerDay), trip.nights ? t.rs(DRIVER_PER_NIGHT) : null);
     case "parking": return t.cost.parking(t.days(r.days), t.rs(r.rates.parkingPerDay));
-    case "other": return trip.extra ? t.cost.extraYours : t.cost.extraHint;
+    case "other": return t.cost.extraYours;
   }
 }
 
@@ -66,5 +77,5 @@ export function tollDetail(t: Dict, item: TollItem): string {
   if (item.kind === "route") return t.cost.routeTollDetail;
   const what = item.kind === "plaza" ? t.cost.plaza(item.road)
     : item.km >= item.lengthKm * 0.95 ? t.cost.fullLength : t.cost.part(Math.round(item.km), item.lengthKm);
-  return `${what} · ${item.verifiedOn ? t.cost.verifiedOn(dateLabel(t, item.verifiedOn)) : t.cost.unverified}`;
+  return `${what}${t.listSep}${item.verifiedOn ? t.cost.verifiedOn(dateLabel(t, item.verifiedOn)) : t.cost.unverified}`;
 }

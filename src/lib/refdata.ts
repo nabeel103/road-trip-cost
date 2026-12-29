@@ -1,8 +1,10 @@
 // Adapter: loads changing reference figures (fuel prices, tolls).
-// From Supabase when SUPABASE_URL and SUPABASE_ANON_KEY are set (edit rows in the table editor), otherwise SEED.
+// Tolls: from Supabase when SUPABASE_URL and SUPABASE_ANON_KEY are set (edit rows in the table editor), otherwise SEED.
+// Fuel: the newest of the OilPrices.pk API (fuel.ts) and those stored figures.
 // Converts Supabase's snake_case rows into domain types here, so row shapes never leak inward.
-import type { FuelType, RefData, TollRoad, VehicleClass } from "./data.ts";
+import type { FuelPrice, FuelType, RefData, TollRoad, VehicleClass } from "./data.ts";
 import { cacheLife } from "next/cache";
+import { fetchFuelPrices, newestPerFuel } from "./fuel.ts";
 import plazaSeed from "./plazas.seed.json" with { type: "json" };
 
 // July 10, 2026 car rates. verifiedOn is set only when two independent reports state the figure as a car rate;
@@ -23,8 +25,8 @@ const BARRIER_CAR_FARE = 100; // national highway barrier plaza, July 2026 (repo
 
 const SEED: RefData = {
   fuel: [
-    { fuel: "petrol", price: 303, effectiveFrom: "2026-12-24", source: "OGRA (as reported)", sourceUrl: "https://www.dawn.com/news/2053268/govt-raises-petrol-diesel-prices-by-re1-per-litre" },
-    { fuel: "diesel", price: 314, effectiveFrom: "2026-12-24", source: "OGRA (as reported)", sourceUrl: "https://www.dawn.com/news/2053268/govt-raises-petrol-diesel-prices-by-re1-per-litre" },
+    { fuel: "petrol", price: 306, effectiveFrom: "2026-12-30", source: "OGRA", sourceUrl: "https://www.ogra.org.pk/download/19682?lang=en" },
+    { fuel: "diesel", price: 313, effectiveFrom: "2026-12-30", source: "OGRA", sourceUrl: "https://www.ogra.org.pk/download/19682?lang=en" },
   ],
   roads: [
     { ...motorway("M-2", "M-2 Lahore–Islamabad Motorway", 359, 1430, true, 2390), sourceUrl: "https://www.dawn.com/news/2013174" }, // Dawn + PakWheels
@@ -53,11 +55,31 @@ const fares = (r: Fares): Partial<Record<VehicleClass, number>> => ({
 
 // Cached for about a minute (cacheLife "minutes"): a fuel price edited in Supabase shows within a minute, and a
 // busy minute costs 3 Supabase reads instead of 3 per trip.
-// If Supabase is down, the seed figures answer instead: every figure still shows its own date, and the result
+// A stored fuel price dated the same day as the API's, or later, wins: that is how to correct one by hand.
+// If Supabase and the API are down, the seed figures answer instead: every figure still shows its own date, and the result
 // warns when a fuel price is old (FUEL_STALE_DAYS), so nothing is passed off as current.
 export async function getRefData(): Promise<RefData> {
   "use cache";
   cacheLife("minutes");
+  const [stored, live] = await Promise.all([storedData(), liveFuel()]);
+  return { ...stored, fuel: newestPerFuel([...stored.fuel, ...live]) };
+}
+
+// Asked every 15 minutes (OGRA changes prices once a day at most); after a failure, again in about a minute.
+async function liveFuel(): Promise<FuelPrice[]> {
+  "use cache";
+  try {
+    const prices = await fetchFuelPrices();
+    cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
+    return prices;
+  } catch (e) {
+    cacheLife("minutes");
+    console.error("Fuel price API unavailable, using stored prices", e);
+    return [];
+  }
+}
+
+async function storedData(): Promise<RefData> {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_ANON_KEY;
   if (!url || !key) return SEED;
@@ -82,11 +104,7 @@ async function fromSupabase(url: string, key: string): Promise<RefData> {
   if (!fuel.length) throw new Error("Supabase fuel_prices is empty");
 
   return {
-    // Newest price per fuel type.
-    fuel: [...fuel]
-      .sort((a, b) => b.effective_from.localeCompare(a.effective_from))
-      .filter((f, i, all) => all.findIndex((x) => x.fuel_type === f.fuel_type) === i)
-      .map((f) => ({ fuel: f.fuel_type, price: Number(f.price_per_l), effectiveFrom: f.effective_from, source: f.source, sourceUrl: f.source_url })),
+    fuel: fuel.map((f) => ({ fuel: f.fuel_type, price: Number(f.price_per_l), effectiveFrom: f.effective_from, source: f.source, sourceUrl: f.source_url })),
     roads: roads.map((r) => ({ ref: r.ref, name: r.name, lengthKm: Number(r.length_km), fares: fares(r), verifiedOn: r.verified_on, sourceUrl: r.source_url })),
     plazas: plazas
       .filter((p) => p.active)

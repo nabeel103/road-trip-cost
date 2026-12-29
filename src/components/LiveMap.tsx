@@ -10,13 +10,16 @@ import type { ErrorKey } from "@/lib/input.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { MAP_ID, loadMaps, markMapsBroken, placeAtPoint } from "./maps";
 
+const DRAW_MS = 1500;
+
 export type MapEdit = { add: (p: Place) => void; move: (i: number, p: Place) => void; canAdd: boolean };
-type Props = { places: Place[]; routes: LatLng[][]; pick: number; onPick?: (i: number) => void; edit?: MapEdit; label: string };
+// busy: the roads are still being looked up; only the pins stand then.
+type Props = { busy?: boolean; places: Place[]; routes: LatLng[][]; pick: number; onPick?: (i: number) => void; edit?: MapEdit; label: string };
 
 // Colours as the page's (the map can't read CSS variables).
-const PICKED = "#0e5a43", OTHER = "#8a9690", START = "#0e5a43", END = "#c2552d", STOP = "#ffffff";
+const PICKED = "#0c4a5b", OTHER = "#7d949c", START = "#0c4a5b", END = "#e4573d", STOP = "#ffc22e";
 
-export function LiveMap({ places, routes, pick, onPick, edit, label }: Props) {
+export function LiveMap({ places, routes, pick, onPick, edit, label, busy }: Props) {
   const t = useT(), locale = useLocale();
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
@@ -62,17 +65,24 @@ export function LiveMap({ places, routes, pick, onPick, edit, label }: Props) {
       const b = new google.maps.LatLngBounds();
       for (const p of places) b.extend({ lat: p.lat, lng: p.lng });
       for (const r of routes) for (const [lat, lng] of r) b.extend({ lat, lng });
-      map.fitBounds(b, 48);
+      // On the planner the site's name, the hint and the panel cover the edges.
+      map.fitBounds(b, live.current.edit ? { top: 96, right: 48, bottom: 104, left: 48 } : 48);
     } catch { markMapsBroken(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, fitKey]);
 
-  // Roads and pins, redrawn whenever anything shown changes.
+  // Roads and pins, redrawn whenever anything shown changes. A road seen for the first time is drawn from A to B.
+  const roadKey = routes.map((r) => [r.length, r[0], r.at(-1)].join()).join(";"), drawn = useRef("");
   const editable = !!edit;
   useEffect(() => {
     if (!map) return;
     const lines: google.maps.Polyline[] = [], pins: google.maps.marker.AdvancedMarkerElement[] = [];
-    const clear = () => { for (const l of lines) l.setMap(null); for (const m of pins) m.map = null; };
+    let raf = 0;
+    // A map Google refused can throw even while it is being taken away, which would take the page down with it.
+    const clear = () => {
+      cancelAnimationFrame(raf);
+      try { for (const l of lines) l.setMap(null); for (const m of pins) m.map = null; } catch { markMapsBroken(); }
+    };
     try { draw(); } catch { clear(); markMapsBroken(); }
     return clear;
 
@@ -86,6 +96,23 @@ export function LiveMap({ places, routes, pick, onPick, edit, label }: Props) {
         line.addListener("click", () => live.current.onPick?.(i));
         lines.push(line);
       });
+      if (routes.length && drawn.current !== roadKey) {
+        const path = routes[pick] ?? routes[0], line = lines[pick] ?? lines[0], rest = lines.filter((l) => l !== line);
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches, tip = { icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: STOP, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 3 }, offset: "100%" };
+        const from = performance.now();
+        const step = (now: number) => {
+          const k = Math.min(1, Math.max(0, now - from) / DRAW_MS), eased = 1 - (1 - k) ** 3;
+          try {
+            line.setPath(path.slice(0, Math.max(2, Math.ceil(path.length * eased))).map(([lat, lng]) => ({ lat, lng })));
+            line.set("icons", k < 1 ? [tip] : []);
+          } catch { markMapsBroken(); return; }
+          if (k < 1) { raf = requestAnimationFrame(step); return; }
+          drawn.current = roadKey;
+          for (const l of rest) l.setVisible(true); // the other roads once the main one is there
+        };
+        if (still) drawn.current = roadKey;
+        else { for (const l of rest) l.setVisible(false); line.setPath([]); raf = requestAnimationFrame(step); }
+      }
       const last = places.length - 1;
       places.forEach((p, i) => {
         const end = i === 0 || i === last;
@@ -94,21 +121,21 @@ export function LiveMap({ places, routes, pick, onPick, edit, label }: Props) {
           background: i === 0 ? START : i === last ? END : STOP, borderColor: end ? "#fff" : PICKED,
         });
         const marker = new google.maps.marker.AdvancedMarkerElement({ map, position: { lat: p.lat, lng: p.lng }, title: p.name, content: pin, gmpDraggable: editable, zIndex: 3 });
-        if (editable) marker.addListener("dragend", () => {
+        if (editable) marker.addEventListener("gmp-dragend", () => {
           const at = marker.position as google.maps.LatLngLiteral | null;
           if (at) named.current(at.lat, at.lng, (np) => live.current.edit?.move(i, np));
         });
         pins.push(marker);
       });
     }
-  }, [map, places, routes, pick, editable]);
+  }, [map, places, routes, roadKey, pick, editable]);
 
   return (
     <div className="relative h-full w-full">
-      <div ref={box} className="h-full w-full" role="region" aria-label={t.map.aria(label)} />
+      <div ref={box} className="h-full w-full bg-sunken" role="region" aria-label={t.map.aria(label)} />
       {(note || edit) && (
-        <p className="pointer-events-none absolute bottom-3 start-3 end-3 m-0 w-fit max-w-[calc(100%-24px)] rounded-full bg-raised/95 px-3 py-1.5 text-xs text-muted shadow-[var(--shadow-card)]" aria-live="polite">
-          {note ?? t.map.hint}
+        <p className="pointer-events-none absolute bottom-14 lg:bottom-8 start-3 end-3 m-0 w-fit max-w-[calc(100%-24px)] rounded-full bg-raised px-4 py-2 text-sm font-semibold text-ink shadow-card" aria-live="polite">
+          {note ?? (busy ? t.landing.finding : t.map.hint)}
         </p>
       )}
     </div>

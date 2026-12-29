@@ -1,13 +1,13 @@
 // Delivery: the roads for the planner map and the background scene, as soon as the traveller has picked From and To.
-// Body: { places: Place[] in driving order, country }. Answers { options: [{ line, at, km, minutes, road }], hills }
-// (see routeShape, placeHills). The planner map draws every option; the 3D scene drives the one picked.
+// Body: { places: Place[] in driving order, country }. Answers { options: [{ line, at, km, minutes, road, land }] }
+// (see routeShape, roadLand). The planner map draws every option; the 3D scene drives the one picked.
 // The routes are the same cached ones /api/trip asks for (same points, same toll flag), so working out the trip
 // afterwards costs no second routing call.
 import { parsePlace, type ErrorKey } from "@/lib/input.ts";
 import { LIMITS, hasLocalData } from "@/lib/data.ts";
-import { roadOf, routeShape } from "@/lib/trip.ts";
+import { LAND_POINTS, roadLand, roadOf, routeShape } from "@/lib/trip.ts";
 import { getRoutes, NoRouteError, RoutingError } from "@/lib/routing.ts";
-import { placeHills } from "@/lib/elevation.ts";
+import { roadRelief } from "@/lib/elevation.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
 import type { LatLng } from "@/lib/tolls.ts";
 
@@ -28,10 +28,14 @@ export async function POST(request: Request) {
   try {
     const valid = places.map((p) => p!);
     const points: LatLng[] = valid.map((p) => [p.lat, p.lng]);
-    const [routes, hills] = await Promise.all([getRoutes(points, !hasLocalData(body.country)), placeHills(valid)]);
+    const routes = await getRoutes(points, !hasLocalData(body.country));
     // Every option, in the order /api/trip prices them, so a road picked on the planner map is the one priced.
-    const options = routes.map((r) => ({ ...routeShape(r.line, valid), km: Math.round(r.km), minutes: Math.round(r.minutes), road: roadOf(r) }));
-    return Response.json({ options, hills });
+    const relief = await roadRelief(routes, LAND_POINTS);
+    const options = routes.map((r, i) => {
+      const shape = routeShape(r.line, valid);
+      return { ...shape, km: Math.round(r.km), minutes: Math.round(r.minutes), road: roadOf(r), land: roadLand(r.steps, relief[i], shape.at) };
+    });
+    return Response.json({ options });
   } catch (e) {
     if (e instanceof NoRouteError) return fail(422, "noRoute");
     console.error("route shape failed", e);

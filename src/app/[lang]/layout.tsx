@@ -1,26 +1,29 @@
-import type { Metadata } from "next";
-import { Bricolage_Grotesque, Figtree, Noto_Nastaliq_Urdu } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Noto_Nastaliq_Urdu, Overpass } from "next/font/google";
 import { notFound } from "next/navigation";
 import Script from "next/script";
 import { DICTS } from "@/i18n/index.ts";
+import { OpeningScript } from "@/components/OpeningScript";
 import { I18nProvider } from "@/i18n/I18n.tsx";
 import { LOCALES, dirOf, isLocale } from "@/i18n/locales.ts";
-import { SITE_URL } from "@/lib/site.ts";
+import { ADSENSE_CLIENT } from "@/lib/ads.ts";
+import { SITE_URL, alternates } from "@/lib/site.ts";
 import "../globals.css";
 
 // Latin text uses these; Arabic letters fall through to the Urdu font (globals.css stacks).
 // Two sets: English pages keep the size-matched Arial fallback (no layout jump while fonts load). Urdu pages turn it
 // off, because that Arial fallback has its own Arabic letters and Urdu text would never reach Nastaliq.
 // (next/font needs each loader call assigned to its own module-level const.)
-const bricolageEn = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: ["latin"] });
-const figtreeEn = Figtree({ variable: "--font-figtree", subsets: ["latin"] });
-const bricolageUr = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: ["latin"], adjustFontFallback: false });
-const figtreeUr = Figtree({ variable: "--font-figtree", subsets: ["latin"], adjustFontFallback: false });
-const latin = { en: [bricolageEn, figtreeEn], ur: [bricolageUr, figtreeUr] };
+// Overpass: drawn from the lettering of highway signs.
+const overpassEn = Overpass({ variable: "--font-overpass", subsets: ["latin"] });
+const overpassUr = Overpass({ variable: "--font-overpass", subsets: ["latin"], adjustFontFallback: false });
+const latin = { en: overpassEn, ur: overpassUr };
 // Nastaliq: the style Urdu readers expect. It needs tall lines; globals.css gives Urdu pages the room.
 const urdu = Noto_Nastaliq_Urdu({ variable: "--font-urdu", subsets: ["arabic"] });
 
 const PLAUSIBLE_DOMAIN = process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN;
+
+export const viewport: Viewport = { themeColor: "#0c4a5b" };
 
 // /en and /ur are prerendered; any other first segment hits notFound() below.
 export const generateStaticParams = () => LOCALES.map((lang) => ({ lang }));
@@ -33,7 +36,9 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
     metadataBase: new URL(SITE_URL),
     title: meta.title,
     description: meta.description,
-    alternates: { canonical: `/${lang}`, languages: Object.fromEntries(LOCALES.map((l) => [l, `/${l}`])) },
+    alternates: alternates(lang),
+    // Shows AdSense whose site this is, without loading its script (AdSlot.tsx does that, late).
+    ...(ADSENSE_CLIENT && { other: { "google-adsense-account": ADSENSE_CLIENT } }),
     openGraph: { title: meta.title, description: meta.description, siteName: appName, locale: lang, type: "website", images: [{ url: "/api/og", width: 1200, height: 630 }] },
     twitter: { card: "summary_large_image" },
   };
@@ -43,8 +48,9 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
   return (
-    <html lang={lang} dir={dirOf(lang)} className={`${latin[lang].map((f) => f.variable).join(" ")} ${urdu.variable} h-full antialiased`}>
+    <html lang={lang} dir={dirOf(lang)} suppressHydrationWarning className={`${latin[lang].variable} ${urdu.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
+        <OpeningScript />
         <I18nProvider locale={lang}>{children}</I18nProvider>
         {/* Cookieless analytics, only when configured (components/track.ts sends the events). */}
         {PLAUSIBLE_DOMAIN && <Script defer data-domain={PLAUSIBLE_DOMAIN} src="https://plausible.io/js/script.js" strategy="afterInteractive" />}

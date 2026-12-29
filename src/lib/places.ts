@@ -71,7 +71,8 @@ export async function townsNear(lat: number, lng: number): Promise<Town[]> {
 // A point picked on the map, named after the town or area it is in (Google Geocoding API, same server key).
 // The place keeps the exact point picked; only its name and country come from Google.
 const AREA_TYPES = ["locality", "sublocality", "postal_town", "administrative_area_level_3", "administrative_area_level_2", "administrative_area_level_1"];
-export async function placeAt(lat: number, lng: number, lang: string): Promise<Place | null> {
+// area: the same with the part of the city before it ("Gulberg III, Lahore"), where there is one in the page's language.
+export async function placeAt(lat: number, lng: number, lang: string): Promise<(Place & { area?: string }) | null> {
   const key = process.env.GOOGLE_MAPS_API_KEY;
   if (!key) throw new PlacesError("Google Geocoding: GOOGLE_MAPS_API_KEY is not set");
   type Part = { long_name: string; short_name: string; types: string[] };
@@ -90,7 +91,9 @@ export async function placeAt(lat: number, lng: number, lang: string): Promise<P
   const area = AREA_TYPES.map((t) => parts.filter((p) => p.types.includes(t))).map((a) => a.find((p) => inScriptOf(p.long_name, lang)) ?? a[0]).find(Boolean);
   const cc = parts.find((p) => p.types.includes("country"))?.short_name;
   if (!area) return null;
-  return { name: area.long_name, lat, lng, ...(cc && /^[A-Z]{2}$/.test(cc) && { cc }) };
+  // Some Urdu names already carry the city ("کلفٹن، کراچی"): only the part before the comma is wanted.
+  const part = parts.find((p) => p.types.includes("sublocality_level_1") && inScriptOf(p.long_name, lang))?.long_name.split(/[,،]/)[0].trim();
+  return { name: area.long_name, lat, lng, ...(part && part !== area.long_name && { area: `${part}${lang === "ur" ? "، " : ", "}${area.long_name}` }), ...(cc && /^[A-Z]{2}$/.test(cc) && { cc }) };
 }
 
 export async function placeDetails(id: string, session: string, lang: string): Promise<Place | null> {

@@ -1,6 +1,6 @@
 // Validates untrusted trip input (request body or share-link query) at the trust boundary.
 // Errors are keys, not text: the browser shows them in the visitor's language (src/i18n).
-import { VEHICLES, FUELS, modelOf, holdsFuelPrice, STYLES, LIMITS, HOME_COUNTRY, NO_PLACE, hasLocalData, kmBetween, type FuelType, type Place, type StyleId } from "./data.ts";
+import { VEHICLES, FUELS, modelOf, holdsFuelPrice, STYLES, LIMITS, HOME_COUNTRY, NO_PLACE, hasLocalData, kmBetween, type FuelType, type Meals, type Place, type Stay, type StyleId } from "./data.ts";
 
 export type TripInput = {
   country: string; // ISO code of the start: its currency, and whether the app has its own prices (hasLocalData)
@@ -15,10 +15,14 @@ export type TripInput = {
   travellers: number;
   nights: number;
   rooms: number | null; // hotel rooms; null = suggested from travellers
-  style: StyleId;
+  stay: Stay;
+  style: StyleId; // the hotel, and the food too unless meals says otherwise
+  meals: Meals | null; // null = the same level as the hotel
   roomRate: number | null; // per room per night; null = the style's typical rate (needed outside HOME_COUNTRY)
   food: number | null; // per person per day; null = the style's typical amount (needed outside HOME_COUNTRY)
   fuelPrice: number | null; // per unit of the fuel; null = the latest price we hold (needed where we hold none)
+  octane: number; // litres of hi-octane for the whole trip, the rest being petrol; 0 = none. Only with fuel "petrol"
+  octanePrice: number | null; // per litre; needed when octane is given, as OGRA sets none
   extra: number; // other costs the user adds
   hire: boolean; // a hired vehicle with driver instead of their own
   month: number | null; // 1–12, when they travel: hill hotel season and pass closures; null = not said
@@ -26,20 +30,21 @@ export type TripInput = {
 
 // The answers a first visit starts with: From and To empty (the traveller picks them), every question filled in.
 export const DEFAULT_TRIP: TripInput = {
-  country: HOME_COUNTRY, food: null, fuelPrice: null, from: NO_PLACE, to: NO_PLACE, stops: [], trip: "return", vehicle: "sedan", model: null, fuel: "petrol",
-  mileage: 12, travellers: 4, nights: 2, rooms: null, style: "std", roomRate: null, extra: 0, hire: false, month: null,
+  country: HOME_COUNTRY, food: null, fuelPrice: null, octane: 0, octanePrice: null, from: NO_PLACE, to: NO_PLACE, stops: [], trip: "return", vehicle: "sedan", model: null, fuel: "petrol",
+  mileage: 12, travellers: 4, nights: 2, rooms: null, stay: "hotel", style: "std", meals: null, roomRate: null, extra: 0, hire: false, month: null,
 };
 
 export type InputError =
   | "from" | "to" | "samePlace" | "stops" | "trip" | "vehicle" | "fuel" | "mileage"
-  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "style" | "roomRate" | "extra" | "hire" | "month"
-  | "country" | "food" | "fuelPriceIn";
+  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "stay" | "meals" | "style" | "roomRate" | "extra" | "hire" | "month"
+  | "country" | "food" | "fuelPriceIn" | "octane";
 // Everything the API routes (and the browser, for "network") can report.
 export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "noRoute" | "fuelPrice" | "badLink" | "placeNotFound" | "placesDown" | "unknown" | "network";
 
 const MAX_NAME = 100;
 const cleanText = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
 const SAME_PLACE_KM = 1;
+export const samePlace = (a: Place, b: Place) => kmBetween(a, b) < SAME_PLACE_KM;
 
 const int = (v: unknown, min: number, max: number) => {
   const n = Number(v);
@@ -77,7 +82,7 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
   const to = parsePlace(raw.to);
   if (!from) errors.push("from");
   if (!to) errors.push("to");
-  if (from && to && kmBetween(from, to) < SAME_PLACE_KM) errors.push("samePlace");
+  if (from && to && samePlace(from, to)) errors.push("samePlace");
 
   const stopsRaw = Array.isArray(raw.stops) ? raw.stops : blank(raw.stops) ? [] : [raw.stops];
   const stops = stopsRaw.map(parsePlace);
@@ -111,6 +116,11 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
 
   const style = typeof raw.style === "string" && Object.hasOwn(STYLES, raw.style) ? (raw.style as StyleId) : null;
   if (!style) errors.push("style");
+  const stay = blank(raw.stay) || raw.stay === "hotel" ? "hotel" : raw.stay === "own" ? "own" : null;
+  if (!stay) errors.push("stay");
+  // "family" is what links from before "none" call it.
+  const meals = blank(raw.meals) ? null : raw.meals === "family" ? "none" : typeof raw.meals === "string" && (Object.hasOwn(STYLES, raw.meals) || raw.meals === "home" || raw.meals === "none") ? (raw.meals as Meals) : undefined;
+  if (meals === undefined) errors.push("meals");
 
   // Older links have no country: taken as Pakistan here; the browser looks the start up first (checkPlaces).
   const country = blank(raw.country) ? HOME_COUNTRY : typeof raw.country === "string" && COUNTRY.test(raw.country) ? raw.country : null;
@@ -119,11 +129,18 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
 
   // Without our own figures for the country, the traveller's hotel, food and fuel prices are required.
   const roomRate = blank(raw.roomRate) ? null : money(raw.roomRate, L.roomRate.min, L.roomRate.max);
-  if ((!blank(raw.roomRate) && roomRate == null) || (country && !local && roomRate == null && nights)) errors.push("roomRate");
+  if ((!blank(raw.roomRate) && roomRate == null) || (country && !local && roomRate == null && nights && stay === "hotel")) errors.push("roomRate");
   const food = blank(raw.food) ? null : money(raw.food, L.food.min, L.food.max);
-  if ((!blank(raw.food) && food == null) || (country && !local && food == null)) errors.push("food");
+  if ((!blank(raw.food) && food == null) || (country && !local && food == null && meals !== "none")) errors.push("food");
   const fuelPrice = blank(raw.fuelPrice) ? null : money(raw.fuelPrice, L.fuelPrice.min, L.fuelPrice.max);
   if ((!blank(raw.fuelPrice) && fuelPrice == null) || (country && fuel && !holdsFuelPrice(country, fuel) && fuelPrice == null)) errors.push("fuelPriceIn");
+
+  // Hi-octane goes in with petrol only: with another fuel it is dropped.
+  const mixed = fuel === "petrol" && !blank(raw.octane) && Number(raw.octane) !== 0;
+  const octane = mixed ? money(raw.octane, L.octane.min, L.octane.max) : 0;
+  if (octane == null) errors.push("octane");
+  const octanePrice = mixed ? money(blank(raw.octanePrice) ? NaN : raw.octanePrice, L.fuelPrice.min, L.fuelPrice.max) : null;
+  if (mixed && octanePrice == null) errors.push("fuelPriceIn");
 
   const extra = blank(raw.extra) ? 0 : money(raw.extra, L.extra.min, L.extra.max);
   if (extra == null) errors.push("extra");
@@ -138,8 +155,8 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
   return {
     ok: true,
     input: {
-      country: country!, food, fuelPrice, from: from!, to: to!, stops: stops as Place[], trip: trip!, vehicle: vehicle!.id, model, fuel: fuel!, mileage: mileage!,
-      travellers: travellers!, nights: nights!, rooms, style: style!, roomRate, extra: extra!, hire: hire!, month,
+      country: country!, food, fuelPrice, octane: octane!, octanePrice, from: from!, to: to!, stops: stops as Place[], trip: trip!, vehicle: vehicle!.id, model, fuel: fuel!, mileage: mileage!,
+      travellers: travellers!, nights: nights!, rooms, stay: stay!, style: style!, meals: meals ?? null, roomRate, extra: extra!, hire: hire!, month,
     },
   };
 }
@@ -158,10 +175,13 @@ export function toQuery(i: TripInput): string {
   q.set("travellers", String(i.travellers));
   q.set("nights", String(i.nights));
   q.set("style", i.style);
+  if (i.stay === "own") q.set("stay", i.stay);
+  if (i.meals) q.set("meals", i.meals);
   if (i.rooms != null) q.set("rooms", String(i.rooms));
   if (i.roomRate != null) q.set("roomRate", String(i.roomRate));
   if (i.food != null) q.set("food", String(i.food));
   if (i.fuelPrice != null) q.set("fuelPrice", String(i.fuelPrice));
+  if (i.octane) { q.set("octane", String(i.octane)); q.set("octanePrice", String(i.octanePrice)); }
   q.set("country", i.country);
   if (i.extra) q.set("extra", String(i.extra));
   if (i.hire) q.set("hire", "1");

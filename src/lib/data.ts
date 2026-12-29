@@ -52,10 +52,10 @@ export function hillShareOf(elevations: number[], km: number): number {
   return hilly / (elevations.length - 1);
 }
 
-// The look of the background road scene: mountains from elevation, otherwise the climate band of the latitude.
-export type Scenery = "mountain" | "cold" | "tropical" | "temperate";
-export const sceneryOf = (p: Point, hill: boolean): Scenery =>
-  hill ? "mountain" : Math.abs(p.lat) >= 58 ? "cold" : Math.abs(p.lat) < 20 ? "tropical" : "temperate";
+// The climate of the background road scene, from the latitude. Its mountains and cities come from the road (roadLand).
+export type Scenery = "cold" | "tropical" | "temperate";
+export const sceneryOf = (p: Point): Scenery =>
+  Math.abs(p.lat) >= 58 ? "cold" : Math.abs(p.lat) < 20 ? "tropical" : "temperate";
 
 // Each country's currency (ISO 4217), for showing money. A country not listed shows plain numbers.
 const CURRENCIES: Record<string, string[]> = {
@@ -145,6 +145,7 @@ export const LIMITS = {
   roomRateSlider: { min: 2000, max: 50_000, step: 500 }, // rupees: the typical Pakistan range the slider shows
   food: { min: 1, max: 10_000_000 }, // per person per day
   fuelPrice: { min: 0.01, max: 1_000_000 }, // per litre (or kg, kWh)
+  octane: { min: 0.5, max: 500 }, // litres of hi-octane put in besides petrol
   extra: { min: 0, max: 1_000_000_000, step: 1 },
 } as const;
 
@@ -154,6 +155,11 @@ export const STYLES = {
   cmf: { foodPerPersonDay: 3500, roomPerNight: 16000 },
 } as const;
 export type StyleId = keyof typeof STYLES;
+// Where they sleep: a hotel, or for free with family, friends or in their own place.
+export type Stay = "hotel" | "own";
+// How they eat. A StyleId: that level of restaurant. home: cooked or packed themselves. none: no food cost to count.
+export type Meals = StyleId | "home" | "none";
+export const HOME_FOOD_PER_DAY = 600; // rupees a person a day for groceries, estimate
 
 export const PARKING_PER_DAY = 300; // estimate
 
@@ -187,7 +193,6 @@ export const daysSince = (iso: string, now = new Date()) => Math.floor((now.getT
 
 // Quick picks on the questions screen (labels in src/i18n).
 export const QUICK_TRAVELLERS = [2, 4, 6, 10];
-export const QUICK_NIGHTS = [0, 2, 3, 7];
 
 // A point on each motorway (from scripts/find-motorway-vias.mjs). When the routing service offers no motorway
 // for an A-to-B trip, one more route is asked for through the nearest of these, so "via M-2" is always a choice

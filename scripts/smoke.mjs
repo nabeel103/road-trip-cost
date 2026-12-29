@@ -51,6 +51,20 @@ const checks = {
       assert.ok(html.includes(String(petrol.price)) && html.includes(petrol.sourceUrl), l);
     }
   },
+  "home page describes itself to search engines, in valid JSON": async () => {
+    const html = await (await fetch(`${BASE}/ur`)).text();
+    const data = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+    assert.deepEqual(data["@graph"].map((x) => x["@type"]), ["WebApplication", "FAQPage"]);
+    assert.match(html, /hrefLang="x-default"/i);
+  },
+  "ads are all on or all off, and Google's script is never in the first HTML": async () => {
+    const html = await (await fetch(`${BASE}/en`)).text(), ads = await fetch(`${BASE}/ads.txt`);
+    const on = html.includes("google-adsense-account");
+    assert.equal(ads.status, on ? 200 : 404);
+    if (on) assert.match(await ads.text(), /^google\.com, pub-\d+, DIRECT, f08c47fec0942fa0$/m);
+    assert.ok(!html.includes("adsbygoogle.js"));
+    assert.equal((await (await fetch(`${BASE}/en/privacy`)).text()).includes("Google AdSense"), on);
+  },
   "sitemap lists both languages": async () => {
     const xml = await (await fetch(`${BASE}/sitemap.xml`)).text();
     for (const l of ["en", "ur"]) assert.match(xml, new RegExp(`<loc>[^<]+/${l}</loc>`));

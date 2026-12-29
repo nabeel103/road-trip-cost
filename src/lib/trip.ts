@@ -38,6 +38,20 @@ export function tripStops(input: TripInput): Place[] {
   return [input.from, ...input.stops, input.to];
 }
 
+// The trip in Google Maps (its app on a phone), start to destination through the stops, ready to drive.
+// Documented link format, no key: https://developers.google.com/maps/documentation/urls/get-started#directions-action
+export function navigateUrl(places: Place[]): string {
+  const from = places[0], to = places[places.length - 1], stops = places.slice(1, -1), known = stops.every((p) => p.id);
+  // With Google's id a place goes by its name; a bare point is labelled with whatever shop stands nearest.
+  const at = (p: Place, named = !!p.id) => (named ? p.name : `${p.lat},${p.lng}`);
+  const q = new URLSearchParams({ api: "1", travelmode: "driving", origin: at(from), destination: at(to) });
+  if (from.id) q.set("origin_place_id", from.id);
+  if (to.id) q.set("destination_place_id", to.id);
+  if (stops.length) q.set("waypoints", stops.map((p) => at(p, known).replaceAll("|", " ")).join("|"));
+  if (stops.length && known) q.set("waypoint_place_ids", stops.map((p) => p.id).join("|")); // for all of them or none
+  return `https://www.google.com/maps/dir/?${q}`;
+}
+
 // The trip with the place at i (in driving order) moved to index to: the first is the start, the last the destination.
 export function movedPlace(input: Pick<TripInput, "from" | "to" | "stops">, i: number, to: number): Pick<TripInput, "from" | "to" | "stops"> {
   const seq = tripStops(input as TripInput);
@@ -62,7 +76,7 @@ export function stopIndexFor(input: Pick<TripInput, "from" | "to" | "stops">, p:
 export const fuelFactorFor = (hillShare = 0) => Math.round((1 + (HILL_FUEL_FACTOR - 1) * Math.min(1, Math.max(0, hillShare))) * 1000) / 1000;
 
 // Price changes that don't alter the road can be re-priced without routing again.
-export const LOCAL_FIELDS = ["mileage", "roomRate", "extra", "nights", "rooms", "travellers", "style", "hire", "month", "food", "fuelPrice"] as const;
+export const LOCAL_FIELDS = ["mileage", "roomRate", "extra", "nights", "rooms", "travellers", "stay", "style", "meals", "hire", "month", "food", "fuelPrice", "octane", "octanePrice"] as const;
 
 export class MissingFuelPriceError extends Error {}
 
@@ -117,6 +131,30 @@ export function routeShape(line: LatLng[], places: Place[], n = 300): { line: La
   const last = Math.max(1, thin.length - 1);
   const nearest = (p: Place) => thin.reduce((best, [lat, lng], i) => (kmBetween(p, { lat, lng }) < kmBetween(p, { lat: thin[best][0], lng: thin[best][1] }) ? i : best), 0);
   return { line: thin, at: places.map((p, i) => (i === 0 ? 0 : i === places.length - 1 ? 1 : nearest(p) / last)) };
+}
+
+// What the land is like along a road, for the 3D scene: LAND_POINTS values (0–1) evenly spaced from start to end.
+// rise: plains, hills (about 0.5), mountains. town: open country to city. fast: motorway.
+export type Land = { rise: number[]; town: number[]; fast: number[] };
+export const LAND_POINTS = 41;
+const RISE_M = [60, 800]; // relief around the road: level below the first, mountains above the second
+const TURNS = { km: 10, few: 2, many: 8 }; // directions this near: this few in the country, this many in a city
+const WIDEN = 2; // points a town spreads each way: at true scale a city on a long trip is gone in a second
+const PLACE_TOWN = 0.5; // a place on the trip is at least a town
+const FAST = { road: /\b(M-?\d+|A-?\d+|I-\d+|Mtwy|Motorway|Expy|Expressway|Fwy|Freeway|Autobahn|Autopista|Autostrada)\b/i, km: 5 };
+
+export function roadLand(steps: RouteStep[], relief: number[], at: number[]): Land {
+  const share = (x: number, a: number, b: number) => Math.round(Math.min(1, Math.max(0, (x - a) / (b - a))) * 100) / 100;
+  const km = steps.reduce((sum, s) => sum + s.km, 0) || 1, points = Array.from({ length: LAND_POINTS }, (_, i) => i / (LAND_POINTS - 1));
+  let from = 0;
+  const legs = steps.map((s) => ({ from, to: (from += s.km), fast: s.km >= FAST.km && FAST.road.test(s.ref ?? "") }));
+  const turns = points.map((p) => share(legs.filter((l) => Math.abs(l.from - p * km) <= TURNS.km).length, TURNS.few, TURNS.many));
+  for (const a of at) { const i = Math.round(a * (LAND_POINTS - 1)); turns[i] = Math.max(turns[i], PLACE_TOWN); }
+  return {
+    rise: points.map((_, i) => share(relief[i] ?? 0, RISE_M[0], RISE_M[1])),
+    town: turns.map((_, i) => Math.max(...turns.slice(Math.max(0, i - WIDEN), i + WIDEN + 1))),
+    fast: points.map((p) => (legs.some((l) => l.fast && p * km >= l.from && p * km <= l.to) ? 1 : 0)),
+  };
 }
 
 // Seasonal passes the route line goes over (within PASS_RADIUS_KM of a point).

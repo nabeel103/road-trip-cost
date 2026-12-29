@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { VEHICLES, LIMITS, holdsFuelPrice, unitOf, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
 import { closedPasses, tripStops } from "@/lib/trip.ts";
 import { groupTolls, tollsIncomplete } from "@/lib/tolls.ts";
@@ -7,16 +7,25 @@ import { waysToSave, type Saving } from "@/lib/savings.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { RouteOption, TripPlan } from "@/lib/trip.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
-import { BreakdownBar, Button, CostRow, Icon, Notice, NumberField, Slider, Stepper, TotalCard, TrustBadge, radioKeys } from "./ui";
+import { BreakdownBar, Button, CostRow, FuelPump, Icon, Notice, NumberField, Slider, Stepper, Odometer, TotalCard, TrustBadge, radioKeys } from "./ui";
 import { RouteMap } from "./RouteMap";
-import { FuelPriceField, averageMax, MonthPicker, OwnPrices } from "./Questions";
+import { AdSlot } from "./AdSlot";
+import { FoodPriceField, FuelPriceField, averageMax, MonthPicker, OwnPrices } from "./Questions";
 import { track } from "./track";
-import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, tollDetail, tollName, vehicleLabel } from "./format";
+import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, stayLabel, tollDetail, tollName, vehicleLabel, fuelMix, fuelName } from "./format";
 
-const TOP_COSTS = 3;
 type Edit = (p: Partial<TripInput>, o?: { save?: boolean }) => void;
 
-function RoutePicker({ options, pick, setPick }: { options: RouteOption[]; pick: number; setPick: (i: number) => void }) {
+// The line that opens a folded card.
+const Fold = ({ title, detail }: { title: string; detail: string }) => (
+  <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+    <h2 className="font-display m-0 flex-1 text-xl font-extrabold tracking-tight">{title}</h2>
+    <span className="font-bold tabular">{detail}</span>
+    <span className="transition group-open:rotate-180"><Icon name="down" /></span>
+  </summary>
+);
+
+function RoutePicker({ options, pick, setPick, legs }: { legs: number; options: RouteOption[]; pick: number; setPick: (i: number) => void }) {
   const t = useT(), r = t.result;
   // A total with tolls missing isn't comparable, so it can't be called cheapest.
   const complete = options.filter((o) => !tollsIncomplete(o.tolls));
@@ -24,17 +33,17 @@ function RoutePicker({ options, pick, setPick }: { options: RouteOption[]; pick:
   const fastestMinutes = Math.min(...options.map((o) => o.minutes));
   return (
     <div className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold m-0">{r.chooseRoad}</h2>
+      <h2 className="font-display text-2xl font-extrabold tracking-tight m-0">{r.chooseRoad}</h2>
       <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(220px,1fr))]" role="radiogroup" aria-label={r.route} onKeyDown={radioKeys}>
         {options.map((o, i) => {
           const incomplete = tollsIncomplete(o.tolls);
           const tags = [o.minutes === fastestMinutes && r.fastest, complete.length > 1 && !incomplete && o.result.total === cheapestTotal && r.cheapest].filter(Boolean);
           return (
             <button key={`${o.road}-${i}`} role="radio" aria-checked={i === pick} tabIndex={i === pick ? 0 : -1} onClick={() => setPick(i)}
-              className={`text-start rounded-2xl border-[1.5px] p-4 flex flex-col gap-1 transition ${i === pick ? "border-brand bg-brand-soft" : "border-line-strong bg-raised hover:border-brand"}`}>
-              <span className="font-semibold">{roadLabel(t, o.road, o.roadName)}</span>
-              <span className="text-sm text-muted tabular">{[t.rs(o.result.total), r.eachWay(t.duration(o.minutes)), ...tags].join(t.listSep)}</span>
-              {incomplete && <span className="text-xs font-medium text-saffron-ink">{r.incomplete}</span>}
+              className="choice text-start rounded-2xl border-[1.5px] border-line-strong bg-raised p-4 flex flex-col gap-1 hover:border-brand">
+              <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-lg font-extrabold"><span>{roadLabel(t, o.road, o.roadName)}</span><span className="tabular">{t.rs(o.result.total)}</span></span>
+              <span className="text-sm text-muted tabular">{[r.eachWay(t.duration(o.minutes)), t.km(o.result.km / legs), ...tags].join(t.listSep)}</span>
+              {incomplete && <span className="self-start rounded-full bg-saffron-soft px-2.5 py-0.5 text-xs font-semibold text-saffron-ink">{r.incomplete}</span>}
             </button>
           );
         })}
@@ -44,22 +53,22 @@ function RoutePicker({ options, pick, setPick }: { options: RouteOption[]; pick:
 }
 
 function useShare(title: string, text: string) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   return {
     copied,
     share: async () => {
       track("Share");
       const url = location.href;
       if (navigator.share) {
-        try { await navigator.share({ title, text: `${text} ${url}`, url }); return; } catch { /* cancelled: fall through to WhatsApp */ }
+        try { await navigator.share({ title, text, url }); return; }
+        catch (e) { if ((e as Error).name === "AbortError") return; } // closed by the visitor; anything else: WhatsApp
       }
       window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank", "noopener");
     },
     copy: async () => {
-      await navigator.clipboard.writeText(location.href);
-      track("Copy link");
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      try { await navigator.clipboard.writeText(location.href); track("Copy link"); setCopied("yes"); }
+      catch { setCopied("failed"); } // no permission, or an in-app browser without a clipboard
+      setTimeout(() => setCopied(null), 3000);
     },
   };
 }
@@ -81,24 +90,24 @@ function WaysToSave({ plan, pick, setPick, trip, edit }: { plan: TripPlan; pick:
   };
   const undo = () => { if (!applied) return; if (applied.pickBefore !== pick) setPick(applied.pickBefore); else edit(applied.before); setApplied(null); };
   return (
-    <section className="rounded-2xl border border-line bg-raised p-4 flex flex-col gap-2">
-      <h2 className="text-lg font-semibold m-0">{t.result.waysToSave}</h2>
+    <section className="rounded-3xl bg-raised p-5 sm:p-6 shadow-card flex flex-col gap-3">
+      <h2 className="font-display text-2xl font-extrabold tracking-tight m-0">{t.result.waysToSave}</h2>
       <div role="status">
         {holds && (
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-brand-soft ps-4 pe-1">
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-brand-soft ps-4 pe-1">
             <span className="text-sm font-medium">{t.result.applied(applied.title)}</span>
             <Button variant="quiet" onClick={undo}>{t.result.undo}</Button>
           </div>
         )}
       </div>
       {tips.map((s) => {
-        const { title, detail } = savingText(t, s);
+        const { title, detail } = savingText(t, s, s.kind === "route" ? plan.options[s.pick].result.km / (plan.input.trip === "return" ? 2 : 1) : null);
         return (
           <button key={s.kind} onClick={() => apply(s, title)}
-            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border-[1.5px] border-line bg-surface px-4 py-3 text-start hover:border-brand transition">
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-surface px-4 py-3.5 text-start transition hover:bg-brand-soft active:scale-[.985]">
             {/* Wraps under the title on phones instead of squeezing it to a word a line. */}
             <span className="font-semibold">{title}</span>
-            <span className="text-sm font-semibold text-brand tabular">{detail}</span>
+            <span className="rounded-full bg-go px-3 py-1 text-sm font-bold text-ink tabular">{detail}</span>
           </button>
         );
       })}
@@ -135,8 +144,8 @@ function FamilySplit({ total, travellers }: { total: number; travellers: number 
   }
   const left = travellers - sizes.reduce((a, b) => a + b, 0);
   return (
-    <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-3">
-      <h2 className="text-lg font-semibold m-0">{r.splitTitle}</h2>
+    <div className="rounded-3xl bg-raised p-5 sm:p-6 shadow-card flex flex-col gap-3">
+      <h2 className="font-display text-2xl font-extrabold tracking-tight m-0">{r.splitTitle}</h2>
       <p className="text-sm text-muted m-0">{r.splitSub}</p>
       <div className="divide-y divide-line">
         {sizes.map((s, i) => (
@@ -153,80 +162,146 @@ function FamilySplit({ total, travellers }: { total: number; travellers: number 
   );
 }
 
+// The total stays in sight while the page is scrolled: a change to a slider or a saving shows at once.
+function StickyTotal({ total, perPerson, share }: { total: number; perPerson: number; share: () => void }) {
+  const t = useT();
+  return (
+    <div data-sticky-total className="on-petrol fixed inset-x-3 bottom-3 z-30 mx-auto flex max-w-[640px] items-center justify-between gap-3 rounded-full bg-brand py-2 ps-6 pe-2 shadow-[0_12px_40px_rgb(6_43_54/0.45)] panel-pop">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+        <span className="text-xl font-extrabold text-go sm:text-2xl"><Odometer text={t.rs(total)} /></span>
+        <span className="text-sm text-muted tabular">{t.each(t.rs(perPerson))}</span>
+      </span>
+      <Button icon="share" onClick={share} aria-label={t.result.share}><span className="hidden sm:inline">{t.result.share}</span></Button>
+    </div>
+  );
+}
+
 export function Result({ plan, option, pick, setPick, trip, edit, editRoute, editAnswer }: {
   plan: TripPlan; option: RouteOption; pick: number; setPick: (i: number) => void; trip: TripInput;
   edit: Edit; editRoute: () => void; editAnswer: (step: number) => void;
 }) {
   const t = useT(), r = t.result, locale = useLocale();
-  const [showAll, setShowAll] = useState(false);
+  const answer = useRef<HTMLDivElement>(null);
+  const [passed, setPassed] = useState(false); // the total has scrolled off the top
+  useEffect(() => {
+    const seen = new IntersectionObserver(([e]) => setPassed(!e.isIntersecting && e.boundingClientRect.top < 0));
+    seen.observe(answer.current!);
+    return () => seen.disconnect();
+  }, []);
   const { result, tolls } = option;
   const vehicle = VEHICLES.find((v) => v.id === trip.vehicle)!;
   const suggested = suggestedRooms(trip.travellers);
   const route = routeLabel(t, trip);
   const routeLines = useMemo(() => plan.options.map((o) => o.line), [plan.options]);
-  const legs = trip.trip === "return" ? 2 : 1;
-  // Each answer in the summary and the question it belongs to.
-  const answers: [string, number][] = [
-    [t.people(trip.travellers), 0], [vehicleLabel(t, trip), 1],
-    [legs === 2 ? t.questions.drive.return : t.questions.drive.oneway, 1], [t.nightsLabel(trip.nights), 2],
-  ];
-  const { share, copy, copied } = useShare(r.shareTitle, r.shareText(route, t.rs(result.total), t.rs(result.perPerson), trip.travellers));
-  const lines = showAll ? result.lines : [...result.lines].sort((a, b) => b.amount - a.amount).slice(0, TOP_COSTS);
   const local = hasLocalData(trip.country);
+  const legs = trip.trip === "return" ? 2 : 1;
+  // Each answer and the question it belongs to.
+  const answers: [string, string, () => void][] = [
+    [r.route, [route, legs === 2 ? t.questions.drive.return : t.questions.drive.oneway].join(t.listSep), editRoute],
+    [t.questions.who.travellers, t.people(trip.travellers), () => editAnswer(0)], [t.questions.drive.vehicle, vehicleLabel(t, trip), () => editAnswer(1)],
+    [t.categories.fuel, result.octane ? t.questions.fill.mix : t.fuels[trip.fuel], () => editAnswer(2)],
+    [t.questions.stay.where, stayLabel(t, trip), () => editAnswer(3)],
+    [t.categories.food, trip.food != null ? t.questions.eat.own : t.questions.eat.ways[trip.meals ?? trip.style].name, () => editAnswer(4)],
+  ];
+  const fuelLine = result.lines.find((l) => l.category === "fuel")!, unit = unitOf(trip.fuel);
+  const { share, copy, copied } = useShare(r.shareTitle, r.shareText(route, t.rs(fuelLine.amount), t.rs(result.total), t.rs(result.perPerson), trip.travellers));
+  // Costs of nothing are left out, but never a toll: "none" and "not known" are both worth saying.
+  const lines = result.lines.filter((l) => l.amount > 0 || (l.category === "toll" && !tollsIncomplete(tolls)));
   const tollNames = tolls.items.map((x) => tollName(t, x));
   const hotel = LIMITS.roomRateSlider;
   const unknownRoads = tolls.missing.filter((road) => !tolls.noFare.includes(road));
+  const ourFuel = holdsFuelPrice(trip.country, trip.fuel) ? result.fuel?.price : undefined;
   const fuelStale = result.fuel != null && trip.fuelPrice == null && daysSince(result.fuel.effectiveFrom) > FUEL_STALE_DAYS;
 
   return (
-    <div className="enter basis-full min-w-0 flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h1 className="font-display text-[32px] leading-[38px] font-semibold m-0">{route}</h1>
-          <Button variant="secondary" icon="edit" onClick={editRoute}>{r.editRoute}</Button>
-        </div>
-        {/* The answers behind the total: each opens the question that sets it. */}
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={r.changeAnswers}>
-          {answers.map(([text, step]) => (
-            <button key={text} onClick={() => editAnswer(step)} aria-label={r.changeAnswer(text)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line-strong bg-raised px-3 text-sm font-medium transition hover:border-brand">
-              {text}<span className="text-muted"><Icon name="edit" size={14} /></span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* The answer first: the total, then the roads that change it, then the map. */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-4">
-          <TotalCard total={result.total} range={result.range} perPerson={result.perPerson} travellers={trip.travellers}>
-            <Button icon="share" onClick={share}>{r.share}</Button>
-            <Button variant="secondary" icon="link" onClick={copy}>{copied ? r.copied : r.copy}</Button>
-            <span className="basis-full text-xs text-muted">{r.saved}</span>
-          </TotalCard>
-          {plan.towns?.map((names, i) => names && (
-            <Notice key={i} tone="warning" title={r.townTitle(plan.places[i])}>{r.townBody(names[locale])}</Notice>
-          ))}
-          {tolls.noRoadNames && <Notice tone="warning" title={r.noNamesTitle}>{r.noNamesBody}</Notice>}
-          {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
-          {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}
-          {tolls.unknown && <Notice tone="warning" title={r.unknownTollsTitle}>{r.unknownTollsBody}</Notice>}
-          {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel!.effectiveFrom))}</Notice>}
-          <PassNotices passes={option.passes} month={trip.month} />
-          {plan.options.length > 1 && <RoutePicker options={plan.options} pick={pick} setPick={setPick} />}
-        </div>
-        <div className="h-[280px] sm:h-[340px] lg:h-auto lg:min-h-[340px]">
-          <RouteMap places={tripStops(trip)} routes={routeLines} pick={pick} onPick={setPick} label={route} road={roadLabel(t, option.road, option.roadName)}
-            distance={t.km(result.km / legs)} time={t.duration(option.minutes)} />
+    <>
+      {/* The answer first, with the road it is for. */}
+      <div className="on-petrol bg-brand">
+        <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 gap-8 px-5 pt-24 pb-8 sm:px-8 lg:grid-cols-[1fr_1.05fr] lg:gap-12 lg:pt-28 lg:pb-14">
+          <div className="flex min-w-0 flex-col gap-7">
+            <div className="flex flex-col gap-4">
+              <h1 className="font-display text-4xl leading-[1.05] font-extrabold tracking-tight text-balance m-0 sm:text-5xl">{route}</h1>
+            </div>
+            <div ref={answer} className="flex flex-col gap-6">
+              <FuelPump label={t.questions.drive.pump(fuelName(t, trip, result.octane))} amount={t.rs(fuelLine.amount)}
+                rows={[[t.km(result.km), legs === 2 ? t.questions.drive.return : t.questions.drive.oneway], [t.litres(Math.round(result.litres), unit), t.kmPerL(trip.mileage, unit)], result.octane ? [t.rs(Math.round(fuelLine.amount / result.litres)), t.questions.fill.average] : [t.rs(result.fuelPrice), t.questions.drive.per(unit)]]}>
+                {[result.octane > 0 && fuelMix(t, result.litres, result.octane, trip.octanePrice!, result.fuelPrice), costSource(t, fuelLine, result, local, true), result.fuelFactor >= 1.005 && r.hillsAdd(Math.round((result.fuelFactor - 1) * 100))].filter(Boolean).join(t.listSep) || t.trust[fuelLine.trust]}
+              </FuelPump>
+              <TotalCard total={result.total} range={result.range} perPerson={result.perPerson} travellers={trip.travellers} />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="lg" icon="share" onClick={share}>{r.share}</Button>
+                <Button size="lg" variant="ghost" icon="link" onClick={copy}><span aria-live="polite">{copied === "yes" ? r.copied : copied ? r.copyFailed : r.copy}</span></Button>
+                <span className="basis-full text-sm text-muted">{r.saved}</span>
+              </div>
+            </div>
+          </div>
+          <div className="h-[420px] lg:h-auto lg:min-h-[480px]">
+            <RouteMap places={tripStops(trip)} routes={routeLines} pick={pick} onPick={setPick} label={route} road={roadLabel(t, option.road, option.roadName)}
+              distance={t.km(result.km / legs)} time={t.duration(option.minutes)} />
+          </div>
         </div>
       </div>
 
-      <div className="grid gap-6 items-start grid-cols-[repeat(auto-fit,minmax(320px,1fr))]">
+      <div className={`mx-auto flex w-full max-w-[1280px] flex-col gap-10 px-5 pt-8 pb-12 sm:px-8 lg:pt-12`}>
+      <div className="flex flex-col gap-3 empty:hidden">
+        {plan.towns?.map((names, i) => names && (
+          <Notice key={i} tone="warning" title={r.townTitle(plan.places[i])}>{r.townBody(names[locale])}</Notice>
+        ))}
+        {tolls.noRoadNames && <Notice tone="warning" title={r.noNamesTitle}>{r.noNamesBody}</Notice>}
+        {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
+        {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}
+        {tolls.unknown && <Notice tone="warning" title={r.unknownTollsTitle}>{r.unknownTollsBody}</Notice>}
+        {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel!.effectiveFrom))}</Notice>}
+        <PassNotices passes={option.passes} month={trip.month} />
+      </div>
+      {plan.options.length > 1 && <RoutePicker legs={legs} options={plan.options} pick={pick} setPick={setPick} />}
+
+      <div className="grid grid-cols-1 gap-10 items-start lg:grid-cols-2 lg:gap-12">
         <div className="flex flex-col gap-4">
-          <FamilySplit total={result.total} travellers={trip.travellers} />
+          <h2 className="font-display text-2xl font-extrabold tracking-tight m-0">{r.whereMoney}</h2>
+          <BreakdownBar lines={result.lines} />
+          <div className="rounded-3xl bg-raised px-5 shadow-card">
+            {lines.map((l) => (
+              <CostRow key={l.category} line={l} label={costLabel(t, l, trip, result)} detail={costDetail(t, l, result, trip, tollNames, !tollsIncomplete(tolls))} source={costSource(t, l, result, local, !tollsIncomplete(tolls))} />
+            ))}
+          </div>
+          <details className="group rounded-3xl bg-raised px-5 shadow-card">
+            <Fold title={r.tollsCounted} detail={tolls.items.length ? t.rs(tolls.total) : ""} />
+            {tolls.items.length === 0 && <p className="py-3 m-0 text-muted">{r.noTolls}</p>}
+            {groupTolls(tolls.items).map(({ item, count, amount }, i) => (
+              <div key={i} className="flex justify-between gap-3 py-3 border-b border-line last:border-0">
+                <div>
+                  <div className="font-semibold">{tollName(t, item)}{count > 1 && <span className="font-normal text-muted tabular"> {r.times(count)}</span>}</div>
+                  <div className="text-xs text-muted">
+                    {tollDetail(t, item)}
+                    {item.sourceUrl && <>{" "}<a className="-my-3.5 inline-flex min-h-11 items-center px-1.5 text-brand underline" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{r.source}</a></>}
+                  </div>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <span className="tabular font-bold whitespace-nowrap">{t.rs(amount)}</span>
+                  <TrustBadge kind={item.trust} />
+                </div>
+              </div>
+            ))}
+            {local && <p className="text-xs text-muted">{r.tagNote}</p>}
+          </details>
+          {/* After the whole answer, clear of anything to tap. */}
+          <div className="pt-4 empty:hidden"><AdSlot at="result" /></div>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <section className="rounded-3xl bg-raised px-5 py-2 shadow-card" aria-label={r.changeAnswers}>
+            {answers.map(([what, text, change]) => (
+              <button key={what} onClick={change} aria-label={r.changeAnswer(`${what}, ${text}`)} className="flex min-h-13 w-full items-center justify-between gap-3 border-b border-line py-2 text-start font-semibold transition last:border-0 hover:text-brand">
+                <span className="flex flex-col"><span className="text-xs font-normal text-muted">{what}</span>{text}</span><Icon name="edit" size={16} />
+              </button>
+            ))}
+          </section>
           <WaysToSave plan={plan} pick={pick} setPick={setPick} trip={trip} edit={edit} />
-          <div className="rounded-2xl bg-raised border border-line p-4 flex flex-col gap-3">
-            <h2 className="text-lg font-semibold m-0">{r.fineTune}</h2>
+          <FamilySplit total={result.total} travellers={trip.travellers} />
+          <details className="group rounded-3xl bg-raised px-5 shadow-card">
+            <Fold title={r.fineTune} detail="" />
+            <div className="flex flex-col gap-4 pb-5">
             <p className="text-sm text-muted m-0">{r.fineTuneSub}</p>
             <Slider label={r.yourAverage} sub={mileageHint(t, trip)}
               value={trip.mileage} min={LIMITS.mileage.min} max={averageMax(trip)} step={LIMITS.mileage.step} format={(n) => t.kmPerL(n, unitOf(trip.fuel))}
@@ -234,8 +309,9 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
             {/* Our own prices: a slider over the typical range. Elsewhere: the traveller's prices, never cleared here
                 (an empty one would fall back to our rupee figures). */}
             {!local && <OwnPrices trip={trip} update={(p) => { if (Object.values(p).every((v) => v != null)) edit(p); }} />}
-            {local && !holdsFuelPrice(trip.country, trip.fuel) && <FuelPriceField trip={trip} update={(p) => { if (p.fuelPrice != null) edit(p); }} />}
-            {trip.nights > 0 && (
+            {/* Cleared, it goes back to our price; where we hold none the traveller's stays. */}
+            {local && <FuelPriceField trip={trip} ours={ourFuel} update={(p) => { if (p.fuelPrice != null || ourFuel != null) edit(p); }} />}
+            {trip.nights > 0 && trip.stay === "hotel" && (
               <>
                 {local && (
                   <Slider label={r.hotelPrice} sub={r.perRoomNight}
@@ -246,46 +322,16 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
                   value={result.rooms} min={LIMITS.rooms.min} max={trip.travellers} onChange={(n) => edit({ rooms: n === suggested ? null : n })} />
               </>
             )}
+            {local && <FoodPriceField trip={trip} update={edit} />}
             {local && <MonthPicker trip={trip} update={(p) => edit(p)} flat />}
             <NumberField label={r.otherCosts} sub={r.otherSub} prefix={local ? r.currency : currencyOf(trip.country)} value={trip.extra || null}
               min={LIMITS.extra.min} max={LIMITS.extra.max} onCommit={(n) => edit({ extra: n ?? 0 })} />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-4">
-          <h2 className="text-lg font-semibold m-0">{r.whereMoney}</h2>
-          <BreakdownBar lines={result.lines} />
-          <div className="rounded-2xl bg-raised border border-line px-4">
-            {lines.map((l) => (
-              <CostRow key={l.category} line={l} label={costLabel(t, l, trip)} detail={costDetail(t, l, result, trip, tollNames, !tollsIncomplete(tolls))} source={costSource(t, l, result, local, !tollsIncomplete(tolls))} />
-            ))}
-          </div>
-          <Button variant="quiet" icon={showAll ? "back" : "down"} className="self-start" onClick={() => setShowAll(!showAll)}>
-            {showAll ? r.showBiggest(TOP_COSTS) : r.showAll(result.lines.length)}
-          </Button>
-
-          <h2 className="text-lg font-semibold m-0">{r.tollsCounted}</h2>
-          <div className="rounded-2xl bg-raised border border-line px-4">
-            {tolls.items.length === 0 && <p className="py-3 m-0 text-muted">{r.noTolls}</p>}
-            {groupTolls(tolls.items).map(({ item, count, amount }, i) => (
-              <div key={i} className="flex justify-between gap-3 py-3 border-b border-line last:border-0">
-                <div>
-                  <div className="font-semibold">{tollName(t, item)}{count > 1 && <span className="font-normal text-muted tabular"> {r.times(count)}</span>}</div>
-                  <div className="text-xs text-muted">
-                    {tollDetail(t, item)}
-                    {item.sourceUrl && <> · <a className="-my-3.5 inline-flex min-h-11 items-center px-1.5 text-brand underline" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{r.source}</a></>}
-                  </div>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  <span className="tabular font-medium">{t.rs(amount)}</span>
-                  <TrustBadge kind={item.trust} />
-                </div>
-              </div>
-            ))}
-          </div>
-          {local && <p className="text-xs text-muted m-0">{r.tagNote}</p>}
+            </div>
+          </details>
         </div>
       </div>
-    </div>
+      </div>
+      {passed && <StickyTotal total={result.total} perPerson={result.perPerson} share={share} />}
+    </>
   );
 }

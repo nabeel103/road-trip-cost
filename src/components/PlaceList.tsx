@@ -13,9 +13,20 @@ import { PlaceInput } from "./PlaceInput";
 // i: the row held. to: where it would land. y: how far it has been pulled. Rows are measured once, when it is taken.
 type Drag = { i: number; to: number; y: number; startY: number; centers: number[]; step: number };
 
+// Where the place is on the trip: a ring at the start, a dot at a stop, a red pin at the end, the road between them.
+function Marker({ kind, road }: { kind: "start" | "stop" | "end"; road: boolean }) {
+  return (
+    <span className="relative me-2 grid h-13 w-6 flex-none place-items-center" aria-hidden="true">
+      {road && <span className="absolute left-1/2 top-[calc(50%+14px)] h-[calc(100%+12px)] w-1 -translate-x-1/2 rounded-full bg-[repeating-linear-gradient(180deg,var(--line-strong)_0_7px,transparent_7px_13px)]" />}
+      <span className={kind === "start" ? "size-5 rounded-full border-[6px] border-brand" : kind === "stop" ? "size-3.5 rounded-full bg-go" : "size-5 -translate-y-0.5 rotate-45 rounded-full rounded-br-none border-[6px] border-trip"} />
+    </span>
+  );
+}
+
 export function PlaceList({ trip, update }: { trip: TripInput; update: (p: Partial<TripInput>) => void }) {
   const t = useT();
   const places = tripStops(trip), last = places.length - 1;
+  const both = hasPlace(trip.from) && hasPlace(trip.to); // until then there is nothing to add to or reorder
   const label = (i: number) => (i === 0 ? t.landing.from : i === last ? t.landing.to : t.landing.stop(i));
   const list = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -73,28 +84,29 @@ export function PlaceList({ trip, update }: { trip: TripInput; update: (p: Parti
 
   return (
     <div className="flex flex-col gap-2">
-      <ol ref={list} aria-label={t.landing.places} className="m-0 flex list-none flex-col gap-3 p-0">
+      <ol ref={list} aria-label={t.landing.places} className="m-0 flex list-none flex-col gap-4 p-0">
         {places.map((p, i) => (
           <li key={rowKey(i)} style={drag ? { transform: `translateY(${shift(i)}px)` } : undefined}
-            className={`flex items-end gap-1 rounded-xl ${drag?.i === i ? "relative z-10 bg-raised shadow-card" : drag ? "transition-transform motion-reduce:transition-none" : ""}`}>
-            <button type="button" data-handle aria-label={t.landing.move(label(i))} title={t.landing.moveHint}
-              onPointerDown={take(i)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={() => setDrag(null)} onKeyDown={onKey(i)}
-              className={`-ms-3 grid h-13 w-11 flex-none touch-none select-none place-items-center rounded-xl text-muted hover:bg-sunken ${drag?.i === i ? "cursor-grabbing" : "cursor-grab"}`}>
-              <Icon name="grip" />
-            </button>
-            <PlaceInput key={moves} label={label(slot(i))} value={p} onChange={(next) => set(i, next)} />
+            className={`relative flex items-end gap-1 rounded-2xl ${drag?.i === i ? "z-10 bg-raised shadow-card" : drag ? "transition-transform" : ""}`}>
+            <Marker kind={slot(i) === 0 ? "start" : slot(i) === last ? "end" : "stop"} road={!drag && i < last} />
+            <PlaceInput key={moves} locate={i === 0} label={label(slot(i))} value={p} onChange={(next) => set(i, next)} />
             {i > 0 && i < last && (
               <button type="button" className="grid h-13 w-11 flex-none place-items-center rounded-xl text-muted hover:bg-sunken" aria-label={t.landing.removeStop(i)}
                 onClick={() => { update({ stops: trip.stops.filter((_, j) => j !== i - 1) }); setMoves((n) => n + 1); }}>
                 <Icon name="close" />
               </button>
             )}
+            {(both || trip.stops.length > 0) && <button type="button" data-handle aria-label={t.landing.move(label(i))} title={t.landing.moveHint}
+              onPointerDown={take(i)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={() => setDrag(null)} onKeyDown={onKey(i)}
+              className={`-me-3 grid h-13 w-11 flex-none touch-none select-none place-items-center rounded-xl text-muted hover:bg-sunken ${drag?.i === i ? "cursor-grabbing" : "cursor-grab"}`}>
+              <Icon name="grip" />
+            </button>}
           </li>
         ))}
       </ol>
       <span className="sr-only" aria-live="polite">{said}</span>
       <div className="flex flex-wrap items-center justify-between gap-x-3">
-        {trip.stops.length < LIMITS.stops.max && (
+        {both && trip.stops.length < LIMITS.stops.max && (
           <button type="button" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand"
             onClick={() => update({ stops: [...trip.stops, NO_PLACE] })}>
             <Icon name="plus" size={16} /> {t.landing.addStop}

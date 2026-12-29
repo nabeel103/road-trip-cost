@@ -28,13 +28,14 @@ async function summary(query: URLSearchParams) {
   const [routes, ref, hills] = await Promise.all([getRoutes(points, needsRouteTolls(parsed.input)), getRefData(), placeHills(places)]);
   const { input, options } = planTrip(parsed.input, routes, ref, hills);
   // The same road the link opens on, so the picture, the message and the page show one total.
-  const { total, perPerson } = options[pickedRoad(options, query.get("road"))].result;
+  const { total, perPerson, lines } = options[pickedRoad(options, query.get("road"))].result;
   const names = tripStops(input).map(latinName);
   return {
     route: names.every(Boolean) ? names.join(" → ") : null,
+    fuel: withCurrency(t, currencyOf(input.country)).rs(lines.find((l) => l.category === "fuel")!.amount),
     total: withCurrency(t, currencyOf(input.country)).rs(total),
     perPerson: withCurrency(t, currencyOf(input.country)).rs(perPerson),
-    who: `${t.people(input.travellers)} · ${t.nightsLabel(input.nights)}`,
+    who: `${t.people(input.travellers)}, ${t.nightsLabel(input.nights).toLowerCase()}`,
   };
 }
 
@@ -45,13 +46,13 @@ export async function GET(request: NextRequest) {
   }
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 72, background: "#0a523c", color: "#f7f4ee", fontSize: 36 }}>
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 72, background: "#0c4a5b", color: "#ffffff", fontSize: 36 }}>
         <div style={{ display: "flex", fontSize: 34, opacity: 0.85 }}>{t.appName}</div>
         {s ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             {s.route && <div style={{ display: "flex", fontSize: 58, fontWeight: 700 }}>{s.route}</div>}
-            <div style={{ display: "flex", fontSize: 92, fontWeight: 700, color: "#ffd166" }}>{s.total}</div>
-            <div style={{ display: "flex" }}>{`${t.each(s.perPerson)} · ${s.who}`}</div>
+            <div style={{ display: "flex", fontSize: 92, fontWeight: 700, color: "#ffc22e" }}>{s.total}</div>
+            <div style={{ display: "flex" }}>{`Fuel ${s.fuel}, ${t.each(s.perPerson)}, ${s.who}`}</div>
           </div>
         ) : (
           <div style={{ display: "flex", fontSize: 64, fontWeight: 700, maxWidth: 900 }}>{t.meta.title}</div>

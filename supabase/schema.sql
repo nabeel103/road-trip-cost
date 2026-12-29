@@ -45,8 +45,8 @@ create policy "public read" on toll_roads for select using (true);
 create policy "public read" on toll_plazas for select using (true);
 
 insert into fuel_prices (fuel_type, price_per_l, effective_from, source, source_url) values
-  ('petrol', 303, '2026-12-24', 'OGRA (as reported)', 'https://www.dawn.com/news/2053268/govt-raises-petrol-diesel-prices-by-re1-per-litre'),
-  ('diesel', 314, '2026-12-24', 'OGRA (as reported)', 'https://www.dawn.com/news/2053268/govt-raises-petrol-diesel-prices-by-re1-per-litre');
+  ('petrol', 306, '2026-12-30', 'OGRA', 'https://www.ogra.org.pk/download/19682?lang=en'),
+  ('diesel', 313, '2026-12-30', 'OGRA', 'https://www.ogra.org.pk/download/19682?lang=en');
 
 insert into toll_roads (ref, name, length_km, car_fare, wagon_fare, verified_on, source_url) values
   ('M-2', 'M-2 Lahore–Islamabad Motorway', 359, 1430, 2390, '2026-07-10', 'https://www.dawn.com/news/2013174'),
