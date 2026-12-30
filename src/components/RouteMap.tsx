@@ -11,7 +11,7 @@ import { track } from "./track";
 import { Icon } from "./ui";
 import { MAPS_KEY, useMapsBroken } from "./maps";
 
-type Props = { places: Place[]; routes: LatLng[][]; pick: number; onPick: (i: number) => void; label: string; road: string; distance: string; time: string };
+type Props = { places: Place[]; routes: LatLng[][]; pick: number; onPick: (i: number) => void; label: string; road: string; summary: string };
 
 export function RouteMap(props: Props) {
   const t = useT();
@@ -22,7 +22,7 @@ export function RouteMap(props: Props) {
       <figcaption className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:py-3">
         <span className="flex flex-wrap items-baseline gap-x-3">
         <span className="text-lg font-extrabold">{props.road}</span>
-        <span className="text-sm text-[#48626b] tabular">{t.map.summary(props.distance, props.time)}</span>
+        <span className="text-sm text-[#48626b] tabular">{props.summary}</span>
         {!live && <span className="text-xs text-[#48626b]">{t.map.previewNote}</span>}
         </span>
         <a href={navigateUrl(props.places)} target="_blank" rel="noopener noreferrer" onClick={() => track("Navigate")} aria-label={t.map.navigateAria(props.label)}

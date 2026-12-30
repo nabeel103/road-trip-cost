@@ -25,7 +25,7 @@
   --danger-soft: #fde5e3;
   --cat-fuel: #1f7a8c;
   --cat-toll: #5b6fd0;
-  --cat-hire: #8a5ab0;
+  --cat-rental: #8a5ab0;
   --cat-food: #ffc22e;
   --cat-stay: #e4573d;
   --cat-parking: #6f858d;
@@ -63,6 +63,7 @@
   --color-danger-soft: var(--danger-soft);
   --font-sans: var(--font-overpass), var(--font-urdu), system-ui, sans-serif;
   --font-display: var(--font-overpass), var(--font-urdu), system-ui, sans-serif;
+  --font-hand: var(--font-brush, var(--font-urdu)), cursive;
   --shadow-card: var(--shadow-card);
 }
 
@@ -141,6 +142,8 @@ body {
 :lang(ur) :is(h1, h2) { line-height: 1.7; letter-spacing: 0; }
 :lang(ur) header a { line-height: 2.4; }
 :lang(ur) h1.headline { font-size: clamp(1.75rem, 3.4vw, 3.25rem); }
+:lang(ur) .stamp { padding-block: 0; }
+:lang(ur) .stamp strong { font-size: 1.75em; line-height: 1.5; padding-bottom: 0.2em; }
 :lang(ur) .odometer, :lang(ur) .odometer * { line-height: 1.2; }
 /* Urdu words on English pages (the language switch): straight to Nastaliq, past the Arial fallback. */
 :lang(en) [lang="ur"] { font-family: var(--font-urdu), sans-serif; }
@@ -152,6 +155,34 @@ body {
 .odometer .wheel { display: inline-block; height: 1.1em; overflow: hidden; }
 .odometer .wheel > span { display: block; transition: transform 0.9s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .odometer .wheel > span > span { display: block; height: 1.1em; text-align: center; }
+
+/* The headline is written while you watch: each letter (each word in Urdu, whose letters join) is drawn in turn.
+   --n: its turn, --step: how long one takes. "Free" lands once the last one is down. */
+@keyframes write { from { clip-path: inset(-40% 100% -40% -20%); } to { clip-path: inset(-40% -20% -40% -20%); } }
+@keyframes write-rtl { from { clip-path: inset(-60% -20% -60% 100%); } to { clip-path: inset(-60% -20% -60% -20%); } }
+.written { display: inline-block; animation: write var(--step) calc(0.3s + var(--n) * var(--step)) linear backwards; }
+[dir="rtl"] .written { animation-name: write-rtl; }
+@keyframes stamp { from { opacity: 0; transform: rotate(-12deg) scale(1.8); } }
+.stamp { transform: rotate(-3deg); animation: stamp 0.35s 2.3s cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards; }
+
+/* Behind the estimate: the sky at nightfall, its glow low over the hills. Dark enough for the text on it. */
+.dusk { background: linear-gradient(180deg, #08303d 0%, #0c4a5b 38%, #3c4a5a calc(100% - 330px), #7a4644 calc(100% - 190px)); }
+/* Stars, only high up: none behind the prices or in the glow. */
+.dusk::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 260px;
+  background:
+    radial-gradient(1px 1px at 20% 30%, #fff, transparent) 0 0 / 210px 190px,
+    radial-gradient(1.5px 1.5px at 70% 60%, #ffe9c4, transparent) 0 0 / 330px 270px,
+    radial-gradient(1px 1px at 45% 85%, #fff, transparent) 0 0 / 270px 230px;
+  mask-image: linear-gradient(#000 40%, transparent);
+}
+/* The traveller's vehicle comes in from the start and stops by the destination. */
+@keyframes arrive { from { transform: translateX(var(--far)); } }
+.arrive { animation: arrive 3.2s cubic-bezier(0.25, 0.6, 0.2, 1) backwards; }
+.headlights { background: linear-gradient(90deg, rgb(255 226 150 / 0.55), transparent); clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 70%); }
 
 /* The next question drives in from ahead, the last one from behind. --way: 1 from the right, -1 from the left. */
 @keyframes drive-in { from { opacity: 0; transform: translateX(calc(var(--way, 1) * 56px)); } }

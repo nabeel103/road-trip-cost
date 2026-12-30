@@ -76,7 +76,7 @@ export function stopIndexFor(input: Pick<TripInput, "from" | "to" | "stops">, p:
 export const fuelFactorFor = (hillShare = 0) => Math.round((1 + (HILL_FUEL_FACTOR - 1) * Math.min(1, Math.max(0, hillShare))) * 1000) / 1000;
 
 // Price changes that don't alter the road can be re-priced without routing again.
-export const LOCAL_FIELDS = ["mileage", "roomRate", "extra", "nights", "rooms", "travellers", "stay", "style", "meals", "hire", "month", "food", "fuelPrice", "octane", "octanePrice"] as const;
+export const LOCAL_FIELDS = ["mileage", "roomRate", "extra", "nights", "rooms", "travellers", "stay", "style", "meals", "rental", "rent", "month", "food", "fuelPrice", "octane", "octanePrice"] as const;
 
 export class MissingFuelPriceError extends Error {}
 

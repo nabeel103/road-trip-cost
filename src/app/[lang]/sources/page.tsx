@@ -4,8 +4,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { DICTS } from "@/i18n/index.ts";
-import { isLocale, type Locale } from "@/i18n/locales.ts";
-import { DRIVER_PER_NIGHT, HILL_FUEL_FACTOR, HILL_PEAK_FACTOR, HIRE_PER_DAY, HOME_FOOD_PER_DAY, PARKING_PER_DAY, SEASONAL_PASSES, STYLES, VEHICLES, type StyleId } from "@/lib/data.ts";
+import { isLocale, plain, type Locale } from "@/i18n/locales.ts";
+import { HILL_FUEL_FACTOR, HILL_PEAK_FACTOR, HOME_FOOD_PER_DAY, PARKING_PER_DAY, SEASONAL_PASSES, STYLES, VEHICLES, type StyleId } from "@/lib/data.ts";
 import { FUEL_API_HOME } from "@/lib/fuel.ts";
 import { WORLD_FUEL_HOME } from "@/lib/worldFuel.ts";
 import { MOTORWAY_LENGTHS_URL, PLAZA_FARE_URL, getRefData } from "@/lib/refdata.ts";
@@ -14,10 +14,11 @@ import { pageGraph, pageMetadata } from "@/lib/site.ts";
 import { AdSlot } from "@/components/AdSlot";
 import { dateLabel, named } from "@/components/format";
 import { PageShell, PlanButton } from "@/components/PageShell";
+import { Rich } from "@/components/Rich";
 
 const info = (lang: Locale) => {
   const { sources: s, appName } = DICTS[lang];
-  return { title: `${s.title} | ${appName}`, description: s.intro, siteName: appName };
+  return { title: `${s.title} | ${appName}`, description: plain(s.intro), siteName: appName };
 };
 
 export async function generateMetadata({ params }: PageProps<"/[lang]/sources">): Promise<Metadata> {
@@ -32,7 +33,7 @@ const Out = ({ href, children }: { href: string; children: ReactNode }) => (
 const Section = ({ title, body, children }: { title: string; body: string; children?: ReactNode }) => (
   <section className="flex flex-col gap-3">
     <h2 className="font-display text-2xl font-extrabold tracking-tight m-0">{title}</h2>
-    <p className="m-0 text-muted">{body}</p>
+    <p className="m-0 text-muted"><Rich>{body}</Rich></p>
     {children && <ul className="m-0 list-none rounded-2xl border border-line bg-raised px-4 py-0 divide-y divide-line">{children}</ul>}
   </section>
 );
@@ -99,8 +100,6 @@ export default async function Sources({ params }: PageProps<"/[lang]/sources">) 
             <Row key={k} name={s.style(t.styles[k])} detail={[stay.roomNight(t.rs(STYLES[k].roomPerNight)), s.foodDay(t.rs(STYLES[k].foodPerPersonDay))].join(t.listSep)} />
           ))}
           <Row name={t.questions.eat.ways.home.name} detail={s.foodDay(t.rs(HOME_FOOD_PER_DAY))} />
-          <Row name={s.hire} detail={VEHICLES.filter((v) => v.id !== "other").map((v) => `${t.vehicles[v.id].name} ${t.rs(HIRE_PER_DAY[v.id])}`).join(t.listSep)} />
-          <Row name={s.driver} value={t.rs(DRIVER_PER_NIGHT)} />
           <Row name={s.parking} value={t.rs(PARKING_PER_DAY)} />
           <Row name={s.hillFuel} value={percent(HILL_FUEL_FACTOR)} />
           <Row name={s.hillHotel} value={percent(HILL_PEAK_FACTOR)} />

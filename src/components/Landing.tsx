@@ -3,6 +3,7 @@ import { hasLocalData, hasPlace } from "@/lib/data.ts";
 import { fromQuery, parseTripInput, type ErrorKey, type TripInput } from "@/lib/input.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { Button, Icon, radioKeys } from "./ui";
+import { Rich } from "./Rich";
 import { PlaceList } from "./PlaceList";
 import { roadLabel, routeLabel, tForQuery } from "./format";
 import type { RoadOption } from "./useRouteShape";
@@ -31,7 +32,7 @@ export function LandingForm({ trip, update, start, road, pending, editing, probl
       )}
       <div className="flex flex-col gap-3">
         <Button type="submit" size="lg" block disabled={!ready || !!problem}>{editing ? t.questions.update : t.landing.continue}</Button>
-        {problem ? <span role="alert" className="text-sm font-semibold text-danger">{t.errors[problem]}</span> : <span className="text-sm text-muted" aria-live="polite">{note}</span>}
+        {problem ? <span role="alert" className="text-sm font-semibold text-danger">{t.errors[problem]}</span> : <span className="text-sm text-muted" aria-live="polite"><Rich>{note}</Rich></span>}
       </div>
     </form>
   );
@@ -73,7 +74,7 @@ export function About() {
           <ol className="relative m-0 flex list-none flex-col gap-9 p-0 ps-14">
             <span className="absolute inset-y-1 start-0 w-8 rounded-xl bg-brand" aria-hidden="true"><span className="absolute inset-y-2 left-1/2 w-1 -translate-x-1/2 bg-[repeating-linear-gradient(180deg,var(--go)_0_14px,transparent_14px_28px)]" /></span>
             {about.steps.map(([title, body]) => (
-              <li key={title} className="flex flex-col gap-1"><h3 className="m-0 text-xl font-bold">{title}</h3><p className="m-0 max-w-[48ch] text-muted">{body}</p></li>
+              <li key={title} className="flex flex-col gap-1"><h3 className="m-0 text-xl font-bold">{title}</h3><p className="m-0 max-w-[48ch] text-muted"><Rich>{body}</Rich></p></li>
             ))}
           </ol>
         </section>
@@ -83,7 +84,7 @@ export function About() {
             {about.questions.map(([q, a]) => (
               <details key={q} className="group">
                 <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-4 py-2 text-lg font-bold [&::-webkit-details-marker]:hidden">{q}<span className="transition group-open:rotate-180"><Icon name="down" /></span></summary>
-                <p className="m-0 max-w-[62ch] pb-5 text-muted">{a}</p>
+                <p className="m-0 max-w-[62ch] pb-5 text-muted"><Rich>{a}</Rich></p>
               </details>
             ))}
           </div>

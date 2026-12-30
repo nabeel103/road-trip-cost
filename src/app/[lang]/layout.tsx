@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Noto_Nastaliq_Urdu, Overpass } from "next/font/google";
+import { Noto_Nastaliq_Urdu, Oleo_Script, Overpass } from "next/font/google";
 import { notFound } from "next/navigation";
 import Script from "next/script";
 import { DICTS } from "@/i18n/index.ts";
@@ -17,6 +17,9 @@ import "../globals.css";
 // Overpass: drawn from the lettering of highway signs.
 const overpassEn = Overpass({ variable: "--font-overpass", subsets: ["latin"] });
 const overpassUr = Overpass({ variable: "--font-overpass", subsets: ["latin"], adjustFontFallback: false });
+// Brush lettering, as a sign painter does it: the first screen's headline and "Free", nowhere else.
+// English pages only: Nastaliq is already handwriting.
+const brush = Oleo_Script({ variable: "--font-brush", subsets: ["latin"], weight: "700" });
 const latin = { en: overpassEn, ur: overpassUr };
 // Nastaliq: the style Urdu readers expect. It needs tall lines; globals.css gives Urdu pages the room.
 const urdu = Noto_Nastaliq_Urdu({ variable: "--font-urdu", subsets: ["arabic"] });
@@ -46,7 +49,7 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
   return (
-    <html lang={lang} dir={dirOf(lang)} suppressHydrationWarning className={`${latin[lang].variable} ${urdu.variable} h-full antialiased`}>
+    <html lang={lang} dir={dirOf(lang)} suppressHydrationWarning className={`${latin[lang].variable} ${urdu.variable} ${lang === "en" ? brush.variable : ""} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <OpeningScript />
         <I18nProvider locale={lang}>{children}</I18nProvider>

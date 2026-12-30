@@ -25,3 +25,6 @@ export function withCurrency<T extends Moneyed>(t: T, currency: string | null): 
   const whole = fmt(0), cents = fmt(2);
   return { ...t, rs: (n: number) => (Math.abs(n) < 100 && n % 1 ? cents : whole).format(n), lakh: () => "" };
 }
+
+// A text without its highlight marks (see Rich), for page descriptions and search engines.
+export const plain = (text: string) => text.replaceAll("**", "");

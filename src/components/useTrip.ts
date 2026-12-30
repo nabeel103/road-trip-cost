@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_TRIP, fromQuery, parseTripInput, toQuery, type ErrorKey, type TripInput } from "@/lib/input.ts";
 import { repriceTrip } from "@/lib/cost.ts";
-import { hasLocalData, hasPlace, type Place } from "@/lib/data.ts";
+import { hasPlace, type Place } from "@/lib/data.ts";
 import { LOCAL_FIELDS, pickedRoad, shareQuery, stopIndexFor, tripStops, type TripPlan } from "@/lib/trip.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
 import type { Locale } from "@/i18n/locales.ts";
@@ -36,7 +36,7 @@ const priced = new Map<string, TripPlan>();
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // The start sets the trip's country (currency, and whether we hold prices there). Prices typed for another
-// country are in the wrong currency, so they are cleared, and hire is kept only where we know its rates.
+// country are in the wrong currency, so they are cleared.
 function withPatch(x: TripInput, patch: Partial<TripInput>): TripInput {
   const next = { ...x, ...patch };
   // A price typed for one fuel says nothing about another.
@@ -44,7 +44,7 @@ function withPatch(x: TripInput, patch: Partial<TripInput>): TripInput {
   if (next.fuel !== "petrol") Object.assign(next, { octane: 0, octanePrice: null });
   const cc = patch.from?.cc;
   if (!cc || cc === x.country) return next;
-  return { ...next, country: cc, fuelPrice: null, octane: 0, octanePrice: null, roomRate: null, food: null, hire: next.hire && hasLocalData(cc) };
+  return { ...next, country: cc, fuelPrice: null, octane: 0, octanePrice: null, roomRate: null, food: null, rent: null };
 }
 
 // A trip not worked out yet is in no link: the language switch leaves it here for the page in that language. Kept
@@ -121,7 +121,18 @@ export function useTrip() {
   // stay: the page shown stays up until the estimate is there.
   const openLink = useCallback(async (stay = false) => {
     const q = new URLSearchParams(location.search);
-    const parsed = parseTripInput(fromQuery(q));
+    const raw = fromQuery(q);
+    let parsed = parseTripInput(raw);
+    if (!parsed.ok && parsed.errors.join() === "rent") {
+      // An older link with a hired car: everything but the rent is there, so ask for that.
+      parsed = parseTripInput({ ...raw, hire: "", rental: "" });
+      if (parsed.ok) {
+        request.current++;
+        setTrip({ ...parsed.input, rental: true });
+        go({ screen: "questions", step: 1, editing: true }, { replace: true });
+        return;
+      }
+    }
     if (!parsed.ok) { setOpening(null); setErrors(["badLink"]); setView({ ...START, screen: "error" }); return; }
     savedAs.current = q.toString();
     const id = ++request.current, shown = priced.get(toQuery(parsed.input));

@@ -24,19 +24,20 @@ export type TripInput = {
   octane: number; // litres of hi-octane for the whole trip, the rest being petrol; 0 = none. Only with fuel "petrol"
   octanePrice: number | null; // per litre; needed when octane is given, as OGRA sets none
   extra: number; // other costs the user adds
-  hire: boolean; // a hired vehicle with driver instead of their own
+  rental: boolean; // a rental car instead of their own
+  rent: number | null; // what it costs a day, without fuel; required with rental
   month: number | null; // 1–12, when they travel: hill hotel season and pass closures; null = not said
 };
 
 // The answers a first visit starts with: From and To empty (the traveller picks them), every question filled in.
 export const DEFAULT_TRIP: TripInput = {
   country: HOME_COUNTRY, food: null, fuelPrice: null, octane: 0, octanePrice: null, from: NO_PLACE, to: NO_PLACE, stops: [], trip: "return", vehicle: "sedan", model: null, fuel: "petrol",
-  mileage: 12, travellers: 4, nights: 2, rooms: null, stay: "hotel", style: "std", meals: null, roomRate: null, extra: 0, hire: false, month: null,
+  mileage: 12, travellers: 4, nights: 2, rooms: null, stay: "hotel", style: "std", meals: null, roomRate: null, extra: 0, rental: false, rent: null, month: null,
 };
 
 export type InputError =
   | "from" | "to" | "samePlace" | "stops" | "trip" | "vehicle" | "fuel" | "mileage"
-  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "stay" | "meals" | "style" | "roomRate" | "extra" | "hire" | "month"
+  | "travellers" | "nights" | "rooms" | "roomsOverTravellers" | "stay" | "meals" | "style" | "roomRate" | "extra" | "rental" | "rent" | "month"
   | "country" | "food" | "fuelPriceIn" | "octane";
 // Everything the API routes (and the browser, for "network") can report.
 export type ErrorKey = InputError | "tooMany" | "badRequest" | "routing" | "noRoute" | "fuelPrice" | "badLink" | "placeNotFound" | "placesDown" | "unknown" | "network";
@@ -146,9 +147,12 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
   const extra = blank(raw.extra) ? 0 : money(raw.extra, L.extra.min, L.extra.max);
   if (extra == null) errors.push("extra");
 
-  // Hire rates are known only where we hold local figures.
-  const hire = blank(raw.hire) || raw.hire === false || raw.hire === "0" ? false : (raw.hire === true || raw.hire === "1") && local ? true : null;
-  if (hire == null) errors.push("hire");
+  // "hire" is what links from before call it (a car with driver at our rate): they carry no rent, so it is asked for.
+  const wants = blank(raw.rental) ? raw.hire : raw.rental;
+  const rental = blank(wants) || wants === false || wants === "0" ? false : wants === true || wants === "1" ? true : null;
+  if (rental == null) errors.push("rental");
+  const rent = rental && !blank(raw.rent) ? money(raw.rent, L.rent.min, L.rent.max) : null;
+  if (rental && rent == null) errors.push("rent");
   const month = blank(raw.month) ? null : int(raw.month, 1, 12);
   if (!blank(raw.month) && month == null) errors.push("month");
 
@@ -157,7 +161,7 @@ export function parseTripInput(raw: Record<string, unknown>): { ok: true; input:
     ok: true,
     input: {
       country: country!, food, fuelPrice, octane: octane!, octanePrice, from: from!, to: to!, stops: stops as Place[], trip: trip!, vehicle: vehicle!.id, model, fuel: fuel!, mileage: mileage!,
-      travellers: travellers!, nights: nights!, rooms, stay: stay!, style: style!, meals: meals ?? null, roomRate, extra: extra!, hire: hire!, month,
+      travellers: travellers!, nights: nights!, rooms, stay: stay!, style: style!, meals: meals ?? null, roomRate, extra: extra!, rental: rental!, rent, month,
     },
   };
 }
@@ -185,7 +189,7 @@ export function toQuery(i: TripInput): string {
   if (i.octane) { q.set("octane", String(i.octane)); q.set("octanePrice", String(i.octanePrice)); }
   q.set("country", i.country);
   if (i.extra) q.set("extra", String(i.extra));
-  if (i.hire) q.set("hire", "1");
+  if (i.rental) { q.set("rental", "1"); if (i.rent != null) q.set("rent", String(i.rent)); }
   if (i.month != null) q.set("month", String(i.month));
   return q.toString();
 }

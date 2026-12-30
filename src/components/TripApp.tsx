@@ -1,8 +1,9 @@
 "use client";
 // Composes the journey: landing → questions → calculating → result (or error). State lives in useTrip.
+import { Rich } from "./Rich";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import RoadScene from "./RoadScene";
 import { useRouteShape } from "./useRouteShape";
 import { LiveMap } from "./LiveMap";
@@ -123,6 +124,20 @@ function useTopOfScreen(screen: Screen, step: number) {
   }, [key]);
 }
 
+// The headline, written stroke by stroke (globals.css). Arabic letters join, so those words are written whole.
+function Written({ children }: { children: string }) {
+  const words = children.split(" ").map((w) => (/\p{Script=Arabic}/u.test(w) ? [w] : [...w]));
+  const total = words.flat().length;
+  return words.map((parts, i) => (
+    <Fragment key={i}>
+      {i > 0 && " "}
+      <span className="inline-block">
+        {parts.map((c, k) => <span key={k} className="written" style={{ "--n": words.slice(0, i).flat().length + k, "--step": `${1.9 / total}s` } as CSSProperties}>{c}</span>)}
+      </span>
+    </Fragment>
+  ));
+}
+
 // children: more of the first screen's page, made on the server (the worked example).
 export default function TripApp({ children }: { children?: ReactNode }) {
   const t = useTrip();
@@ -171,8 +186,9 @@ export default function TripApp({ children }: { children?: ReactNode }) {
             <div className={`flex-none px-5 pt-20 sm:px-8 lg:h-auto lg:flex-1 lg:px-12 lg:pt-28 ${landing ? "h-[48svh]" : "h-[34svh]"}`}>
               {landing && (
                 <div className={mapped ? "sr-only" : "flex max-w-[620px] flex-col gap-3 lg:gap-5"}>
-                  <h1 className="headline m-0 font-display text-[clamp(2.25rem,9.5vw,3.25rem)] leading-[1.02] font-extrabold tracking-[-0.035em] text-balance lg:text-[clamp(3.5rem,5.4vw,5.75rem)]">{d.landing.title}</h1>
-                  <p className="m-0 max-w-[36ch] whitespace-pre-line font-semibold lg:text-xl">{d.landing.sub}</p>
+                  <h1 aria-label={d.landing.title} className="headline m-0 font-hand text-[clamp(2.25rem,9.5vw,3.25rem)] leading-[1.05] font-bold text-balance lg:text-[clamp(3.5rem,5.4vw,5.75rem)]"><Written>{d.landing.title}</Written></h1>
+                  <p className="m-0 max-w-[36ch] font-semibold lg:text-xl"><Rich>{d.landing.sub}</Rich></p>
+                  <p className="stamp m-0 flex items-center gap-3 self-start rounded-xl bg-go px-4 py-1 text-sm font-bold lg:gap-4 lg:px-5 lg:text-xl"><strong className="font-hand text-3xl leading-tight font-bold lg:text-5xl">{d.landing.free}</strong>{d.landing.freeSub}</p>
                 </div>
               )}
             </div>

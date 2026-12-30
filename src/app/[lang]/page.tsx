@@ -1,3 +1,4 @@
+import { plain } from "@/i18n/locales.ts";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
@@ -28,7 +29,7 @@ function graph(lang: keyof typeof DICTS) {
       { "@type": "Organization", ...publisher, name: DICTS.en.appName, alternateName: DICTS.ur.appName, url: SITE_URL, logo: `${SITE_URL}/icon.svg` },
       { "@type": "WebSite", "@id": `${SITE_URL}/#website`, name: DICTS.en.appName, alternateName: DICTS.ur.appName, url: SITE_URL, inLanguage: Object.keys(DICTS), publisher },
       { "@type": "WebApplication", publisher, name: appName, description: meta.description, url, inLanguage: lang, applicationCategory: "TravelApplication", operatingSystem: "Any", offers: { "@type": "Offer", price: 0, priceCurrency: "PKR" } },
-      { "@type": "FAQPage", url, inLanguage: lang, mainEntity: about.questions.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
+      { "@type": "FAQPage", url, inLanguage: lang, mainEntity: about.questions.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text: plain(text) } })) },
   ];
 }
 

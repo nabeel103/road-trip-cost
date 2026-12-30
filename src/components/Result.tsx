@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { VEHICLES, LIMITS, unitOf, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
+import { VEHICLES, LIMITS, HILL_FUEL_FACTOR, unitOf, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
 import { closedPasses, tripStops } from "@/lib/trip.ts";
 import { groupTolls, tollsIncomplete } from "@/lib/tolls.ts";
 import { waysToSave, type Saving } from "@/lib/savings.ts";
@@ -9,8 +9,10 @@ import type { RouteOption, TripPlan } from "@/lib/trip.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { BreakdownBar, Button, CostRow, FuelCredit, FuelPump, Icon, Notice, NumberField, Slider, Stepper, Odometer, TotalCard, TrustBadge, radioKeys } from "./ui";
 import { RouteMap } from "./RouteMap";
+import { TripSkyline } from "./TripSkyline";
+import { landOf } from "./useRouteShape";
 import { AdSlot } from "./AdSlot";
-import { FoodPriceField, FuelPriceField, averageMax, MonthPicker, OwnPrices } from "./Questions";
+import { FoodPriceField, FuelPriceField, averageMax, MonthPicker, OwnPrices, RentField } from "./Questions";
 import { track } from "./track";
 import { costDetail, costLabel, costSource, dateLabel, mileageHint, roadLabel, routeLabel, savingText, stayLabel, tollDetail, tollName, vehicleLabel, fuelMix, fuelName } from "./format";
 
@@ -42,7 +44,7 @@ function RoutePicker({ options, pick, setPick, legs }: { legs: number; options: 
             <button key={`${o.road}-${i}`} role="radio" aria-checked={i === pick} tabIndex={i === pick ? 0 : -1} onClick={() => setPick(i)}
               className="choice text-start rounded-2xl border-[1.5px] border-line-strong bg-raised p-4 flex flex-col gap-1 hover:border-brand">
               <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-lg font-extrabold"><span>{roadLabel(t, o.road, o.roadName)}</span><span className="tabular">{t.rs(o.result.total)}</span></span>
-              <span className="text-sm text-muted tabular">{[r.eachWay(t.duration(o.minutes)), t.km(o.result.km / legs), ...tags].join(t.listSep)}</span>
+              <span className="text-sm text-muted tabular">{[legs === 2 ? r.eachWay(t.duration(o.minutes)) : t.duration(o.minutes), t.km(o.result.km / legs), ...tags].join(t.listSep)}</span>
               {incomplete && <span className="self-start rounded-full bg-saffron-soft px-2.5 py-0.5 text-xs font-semibold text-saffron-ink">{r.incomplete}</span>}
             </button>
           );
@@ -198,11 +200,13 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
   // Each answer and the question it belongs to.
   const answers: [string, string, () => void][] = [
     [r.route, [route, legs === 2 ? t.questions.drive.return : t.questions.drive.oneway].join(t.listSep), editRoute],
-    [t.questions.who.travellers, t.people(trip.travellers), () => editAnswer(0)], [t.questions.drive.vehicle, vehicleLabel(t, trip), () => editAnswer(1)],
+    [t.questions.who.travellers, t.people(trip.travellers), () => editAnswer(0)], [t.questions.drive.vehicle, [vehicleLabel(t, trip), trip.rental && t.questions.drive.rental].filter(Boolean).join(t.listSep), () => editAnswer(1)],
     [t.categories.fuel, result.octane ? t.questions.fill.mix : t.fuels[trip.fuel], () => editAnswer(2)],
     [t.questions.stay.where, stayLabel(t, trip), () => editAnswer(3)],
     [t.categories.food, trip.food != null ? t.questions.eat.own : t.questions.eat.ways[trip.meals ?? trip.style].name, () => editAnswer(4)],
   ];
+  // The land behind the estimate. Opened by a link, only how hilly the road is is known, and that both ends are towns.
+  const land = useMemo(() => landOf(trip, pick) ?? { rise: [Math.min(1, (option.result.fuelFactor - 1) / (HILL_FUEL_FACTOR - 1))], town: [0.9, 0.5, 0, 0, 0, 0, 0, 0.4, 0.8], fast: [0] }, [trip, pick, option.result.fuelFactor]);
   const fuelLine = result.lines.find((l) => l.category === "fuel")!, unit = unitOf(trip.fuel);
   const { share, copy, copied } = useShare(r.shareTitle, r.shareText(route, t.rs(fuelLine.amount), t.rs(result.total), t.rs(result.perPerson), trip.travellers));
   // Costs of nothing are left out, but never a toll: "none" and "not known" are both worth saying.
@@ -216,8 +220,9 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
   return (
     <>
       {/* The answer first, with the road it is for. */}
-      <div className="on-petrol bg-brand">
-        <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 gap-8 px-5 pt-24 pb-8 sm:px-8 lg:grid-cols-[1fr_1.05fr] lg:gap-12 lg:pt-28 lg:pb-14">
+      <div className="on-petrol relative isolate bg-brand">
+        <TripSkyline land={land} vehicle={trip.vehicle} />
+        <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 gap-8 px-5 pt-24 pb-32 sm:px-8 lg:grid-cols-[1fr_1.05fr] lg:gap-12 lg:pt-28 lg:pb-36">
           <div className="flex min-w-0 flex-col gap-7">
             <div className="flex flex-col gap-4">
               <h1 className="font-display text-4xl leading-[1.05] font-extrabold tracking-tight text-balance m-0 sm:text-5xl">{route}</h1>
@@ -225,7 +230,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
             <div ref={answer} className="flex flex-col gap-6">
               <FuelPump label={t.questions.drive.pump(fuelName(t, trip, result.octane))} amount={t.rs(fuelLine.amount)}
                 rows={[[t.km(result.km), legs === 2 ? t.questions.drive.return : t.questions.drive.oneway], [t.litres(Math.round(result.litres), unit), t.kmPerL(trip.mileage, unit)], result.octane ? [t.rs(Math.round(fuelLine.amount / result.litres)), t.questions.fill.average] : [t.rs(result.fuelPrice), t.questions.drive.per(unit)]]}>
-                {[result.octane > 0 && fuelMix(t, result.litres, result.octane, trip.octanePrice!, result.fuelPrice), costSource(t, fuelLine, result, local, true), result.fuelFactor >= 1.005 && r.hillsAdd(Math.round((result.fuelFactor - 1) * 100))].filter(Boolean).join(t.listSep) || t.trust[fuelLine.trust]}
+                {[result.octane > 0 && fuelMix(t, result.litres, result.octane, trip.octanePrice!, result.fuelPrice), costSource(t, fuelLine, result, local, true), result.fuelFactor >= 1.005 && r.hillsAdd(Math.round((result.fuelFactor - 1) * 100))].filter(Boolean).map((s) => s + t.stop).join(" ") || t.trust[fuelLine.trust]}
                 {fuelLine.trust !== "yours" && <FuelCredit fuel={result.fuel} />}
               </FuelPump>
               <TotalCard total={result.total} range={result.range} perPerson={result.perPerson} travellers={trip.travellers} />
@@ -238,7 +243,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
           </div>
           <div className="h-[420px] lg:h-auto lg:min-h-[480px]">
             <RouteMap places={tripStops(trip)} routes={routeLines} pick={pick} onPick={setPick} label={route} road={roadLabel(t, option.road, option.roadName)}
-              distance={t.km(result.km / legs)} time={t.duration(option.minutes)} />
+              summary={(legs === 2 ? t.map.summary : t.landing.roadLine)(t.km(result.km / legs), t.duration(option.minutes))} />
           </div>
         </div>
       </div>
@@ -312,6 +317,8 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
             {!local && <OwnPrices trip={trip} ourFuel={ourFuel} update={(p) => { if (Object.entries(p).every(([k, v]) => v != null || (k === "fuelPrice" && ourFuel != null))) edit(p); }} />}
             {/* Cleared, it goes back to our price; where we hold none the traveller's stays. */}
             {local && <FuelPriceField trip={trip} ours={ourFuel} update={(p) => { if (p.fuelPrice != null || ourFuel != null) edit(p); }} />}
+            {/* Required: an emptied box keeps the last rent. */}
+            {trip.rental && <RentField trip={trip} update={(p) => { if (p.rent != null) edit(p); }} />}
             {trip.nights > 0 && trip.stay === "hotel" && (
               <>
                 {local && (

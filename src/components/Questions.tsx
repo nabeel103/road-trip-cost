@@ -1,8 +1,9 @@
 "use client";
 // Five short questions, one decision each: who is going, the vehicle, its fuel, where they sleep, how they eat.
 // Each answer decides what is asked next: no hotel questions for a stay with family. Every answer starts filled in, so "Next" alone always works.
+import { Rich } from "./Rich";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { VEHICLES, MODELS, ELECTRIC_AVERAGE, FUELS, holdsFuelPrice, modelOf, unitOf, LIMITS, STYLES, HOME_FOOD_PER_DAY, QUICK_TRAVELLERS, HIRE_PER_DAY, MONTHS, currencyOf, hasLocalData, type FuelPrice, type FuelType, type Meals, type StyleId } from "@/lib/data.ts";
+import { VEHICLES, MODELS, ELECTRIC_AVERAGE, FUELS, holdsFuelPrice, modelOf, unitOf, LIMITS, STYLES, HOME_FOOD_PER_DAY, QUICK_TRAVELLERS, MONTHS, currencyOf, hasLocalData, type FuelPrice, type FuelType, type Meals, type StyleId } from "@/lib/data.ts";
 import { DEFAULT_TRIP, type TripInput } from "@/lib/input.ts";
 import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { dirOf } from "@/i18n/locales.ts";
@@ -73,7 +74,7 @@ function Progress({ step, trip }: { step: number; trip: TripInput }) {
 const Heading = ({ title, hint }: { title: string; hint: string }) => (
   <div className="flex flex-col gap-1">
     <h1 className="font-display text-[32px] leading-9 font-extrabold tracking-tight text-balance m-0">{title}</h1>
-    <p className="text-muted m-0">{hint}</p>
+    <p className="text-muted m-0"><Rich>{hint}</Rich></p>
   </div>
 );
 
@@ -117,6 +118,12 @@ export function FoodPriceField({ trip, update }: { trip: TripInput; update: Upda
     min={LIMITS.food.min} max={LIMITS.food.max} onCommit={(n) => update({ food: n })} />;
 }
 
+export function RentField({ trip, update }: { trip: TripInput; update: Update }) {
+  const t = useT(), q = t.questions.drive;
+  return <NumberField label={q.rent} sub={trip.rent == null ? q.rentNeeded : q.rentSub} prefix={hasLocalData(trip.country) ? t.result.currency : currencyOf(trip.country)} value={trip.rent}
+    min={LIMITS.rent.min} max={LIMITS.rent.max} onCommit={(n) => update({ rent: n })} />;
+}
+
 const HotelPrice = ({ trip, update }: { trip: TripInput; update: Update }) => {
   const q = useT().questions.stay;
   return <NumberField label={q.hotel} sub={q.hotelSub} prefix={currencyOf(trip.country)} value={trip.roomRate}
@@ -139,14 +146,18 @@ export function OwnPrices({ trip, update, ourFuel }: { trip: TripInput; update: 
 // A car's average fits the usual slider; the traveller's own vehicle may be anything.
 export const averageMax = (trip: TripInput) => (trip.vehicle === "other" ? LIMITS.mileage.max : Math.max(LIMITS.mileageSlider.max, trip.mileage));
 
-// The answers each question needs before "Next": only the typed prices, where we hold none.
+// The answers each question needs before "Next": only the typed prices, where we hold none. Nobody can know a rent but the traveller.
 const answered = (step: number, trip: TripInput, prices: FuelPrice[]) =>
+  step === 1 ? !trip.rental || trip.rent != null :
   step === 2 ? (holdsFuelPrice(trip.country, trip.fuel) || trip.fuelPrice != null || prices.some((p) => p.fuel === trip.fuel)) && (!trip.octane || trip.octanePrice != null)
     : step === 3 ? hasLocalData(trip.country) || trip.stay === "own" || trip.nights === 0 || trip.roomRate != null
       : step !== 4 || hasLocalData(trip.country) || trip.food != null || trip.meals === "none";
 
 // prices: ours for the trip's country (useFuelPrices).
 export const allAnswered = (trip: TripInput, prices: FuelPrice[]) => Array.from({ length: QUESTIONS }, (_, i) => answered(i, trip, prices)).every(Boolean);
+
+// "Next" waits for this box, so it must not open out of sight under the buttons.
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
 
 function TheVehicle({ trip, update }: StepProps) {
   const t = useT(), q = t.questions.drive;
@@ -191,22 +202,20 @@ function TheVehicle({ trip, update }: StepProps) {
           </div>
         </div>
       )}
-      {/* Hire rates are known only where we hold local figures. */}
-      {local && (
-        <div className="flex flex-col gap-2">
-          <span className="font-semibold">{q.whose}</span>
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.whose} onKeyDown={radioKeys}>
-            <OptionCard selected={!trip.hire} onClick={() => update({ hire: false })} className="p-3 flex flex-col gap-0.5">
-              <span className="font-semibold">{q.own}</span>
-              <span className="text-sm text-muted">{q.ownSub}</span>
-            </OptionCard>
-            <OptionCard selected={trip.hire} onClick={() => update({ hire: true })} className="p-3 flex flex-col gap-0.5">
-              <span className="font-semibold">{q.hire}</span>
-              <span className="text-sm text-muted tabular">{q.hireSub(t.rs(HIRE_PER_DAY[vehicle.id]))}</span>
-            </OptionCard>
-          </div>
+      <div className="flex flex-col gap-2">
+        <span className="font-semibold">{q.whose}</span>
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={q.whose} onKeyDown={radioKeys}>
+          <OptionCard selected={!trip.rental} onClick={() => update({ rental: false, rent: null })} className="p-3 flex flex-col gap-0.5">
+            <span className="font-semibold">{q.own}</span>
+            <span className="text-sm text-muted">{q.ownSub}</span>
+          </OptionCard>
+          <OptionCard selected={trip.rental} onClick={() => update({ rental: true })} className="p-3 flex flex-col gap-0.5">
+            <span className="font-semibold">{q.rental}</span>
+            <span className="text-sm text-muted">{q.rentalSub}</span>
+          </OptionCard>
         </div>
-      )}
+      </div>
+      {trip.rental && <div ref={trip.rent == null ? intoView : undefined} className="rounded-3xl bg-surface p-5"><RentField trip={trip} update={update} /></div>}
     </section>
   );
 }

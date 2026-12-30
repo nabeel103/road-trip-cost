@@ -27,7 +27,7 @@ const ICONS: Record<string, ReactNode> = {
   toll: <><path d="M4 20V6M4 9h16" /><path d="M8 9l2-3M13 9l2-3M18 9l2-3" /></>,
   food: <><path d="M7 3v8a2 2 0 0 0 2 2v8M7 3v5M11 3v5a2 2 0 0 1-2 2" /><path d="M17 21V3c-2 1-3 4-3 7h3" /></>,
   stay: <><path d="M3 18V8M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5" /><circle cx="7" cy="11" r="1.5" /></>,
-  hire: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2" /><path d="M3.5 10.5c5-2 12-2 17 0M10 13.5 6 20M14 13.5l4 6.5" /></>,
+  rental: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2" /><path d="M3.5 10.5c5-2 12-2 17 0M10 13.5 6 20M14 13.5l4 6.5" /></>,
   parking: <><rect x="4" y="3" width="16" height="18" rx="3" /><path d="M10 16V8h3a2.5 2.5 0 0 1 0 5h-3" /></>,
   other: <><circle cx="6" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="18" cy="12" r="1" /></>,
   navigate: <path d="M20 4 4 11l7 2 2 7z" />,
@@ -154,6 +154,7 @@ export function NumberField({ label, sub, prefix, value, usual = 0, min, max, st
         {prefix && <span className="text-muted">{prefix}</span>}
         <input type="number" inputMode="decimal" min={min} max={max} step={step} defaultValue={value ?? ""} placeholder={String(usual)} aria-invalid={bad}
           className="w-28 min-h-12 rounded-xl border-[1.5px] border-line-strong bg-surface px-3 text-end text-[17px] tabular"
+          onWheel={(e) => e.currentTarget.blur()} // scrolling the page must not change the number
           onChange={(e) => {
             const raw = e.target.value.trim(), n = Number(raw);
             const outside = raw !== "" && !(n >= min && n <= max);
@@ -177,7 +178,7 @@ export function TrustBadge({ kind }: { kind: Trust }) {
   return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${TRUST_CLASS[kind]}`}>{t.trust[kind]}</span>;
 }
 
-const CAT: Record<Category, string> = { fuel: "var(--cat-fuel)", toll: "var(--cat-toll)", hire: "var(--cat-hire)", food: "var(--cat-food)", stay: "var(--cat-stay)", parking: "var(--cat-parking)", other: "var(--cat-other)" };
+const CAT: Record<Category, string> = { fuel: "var(--cat-fuel)", toll: "var(--cat-toll)", rental: "var(--cat-rental)", food: "var(--cat-food)", stay: "var(--cat-stay)", parking: "var(--cat-parking)", other: "var(--cat-other)" };
 
 export function CostRow({ line, label, detail, source }: { line: CostLine; label: string; detail: string; source?: string }) {
   const t = useT();

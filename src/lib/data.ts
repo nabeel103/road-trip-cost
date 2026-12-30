@@ -21,7 +21,7 @@ export const NO_PLACE: Place = { name: "", lat: 0, lng: 0 };
 export const hasPlace = (p: Place) => p.name !== "";
 
 // Countries the app has its own figures for: fuel prices, toll plazas and motorway fares, hotel and food levels,
-// hire rates. Everywhere else tolls come from Google Routes, and the traveller types fuel, hotel and food prices.
+// parking. Everywhere else tolls come from Google Routes, and the traveller types fuel, hotel and food prices.
 // ponytail: one country, so the Pakistan figures below stay plain constants; make them per-country profiles
 // (and add a country column to fuel_prices) when a second country gets data.
 export const HOME_COUNTRY = "PK";
@@ -147,6 +147,7 @@ export const LIMITS = {
   // Money limits are wide because they hold any currency (a few dollars to millions of rupiah).
   roomRate: { min: 1, max: 100_000_000 }, // per room per night; a share link may carry any of this
   roomRateSlider: { min: 2000, max: 50_000, step: 500 }, // rupees: the typical Pakistan range the slider shows
+  rent: { min: 1, max: 100_000_000 }, // a rental car, per day
   food: { min: 1, max: 10_000_000 }, // per person per day
   fuelPrice: { min: 0.01, max: 1_000_000 }, // per litre (or kg, kWh)
   octane: { min: 0.5, max: 500 }, // litres of hi-octane put in besides petrol
@@ -166,11 +167,6 @@ export type Meals = StyleId | "home" | "none";
 export const HOME_FOOD_PER_DAY = 600; // rupees a person a day for groceries, estimate
 
 export const PARKING_PER_DAY = 300; // estimate
-
-// Hired vehicle with driver: rupees a day, before fuel and tolls (the hirer pays those, the usual deal).
-// Estimates from rent-a-car rates in Lahore and Islamabad, Dec 2026; northern-areas jeeps cost more.
-export const HIRE_PER_DAY: Record<VehicleId, number> = { small: 6000, sedan: 9000, suv: 18000, van: 14000, other: 9000 };
-export const DRIVER_PER_NIGHT = 2000; // the driver's food and stay on nights away, estimate
 
 // Hill hotels charge more in the summer holidays. Applies to the style's typical rate on trips into the hills,
 // never to a rate the traveller typed. Estimate.

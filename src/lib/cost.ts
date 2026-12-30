@@ -1,10 +1,10 @@
 // Pure trip maths: no I/O and no display text, so it is easy to test and to translate.
-import { STYLES, PARKING_PER_DAY, HIRE_PER_DAY, DRIVER_PER_NIGHT, HILL_PEAK_MONTHS, HILL_PEAK_FACTOR, HOME_FOOD_PER_DAY, hasLocalData, suggestedRooms, type FuelPrice, type VehicleId } from "./data.ts";
+import { STYLES, PARKING_PER_DAY, HILL_PEAK_MONTHS, HILL_PEAK_FACTOR, HOME_FOOD_PER_DAY, hasLocalData, suggestedRooms, type FuelPrice } from "./data.ts";
 import type { TripInput } from "./input.ts";
 import { tollsIncomplete, type TollResult } from "./tolls.ts";
 
 export type Trust = "verified" | "live" | "estimate" | "yours";
-export type Category = "fuel" | "toll" | "hire" | "food" | "stay" | "parking" | "other";
+export type Category = "fuel" | "toll" | "rental" | "food" | "stay" | "parking" | "other";
 export type CostLine = { category: Category; amount: number; trust: Trust };
 
 export type TripResult = {
@@ -22,7 +22,7 @@ export type TripResult = {
   fuelFactor: number;
   hill: boolean; // the trip goes into the hills (summer hotel prices)
   peakSeason: boolean; // hill hotel rates raised for the month chosen
-  rates: { foodPerPersonDay: number; roomPerNight: number; parkingPerDay: number; hirePerDay: number };
+  rates: { foodPerPersonDay: number; roomPerNight: number; parkingPerDay: number; rentPerDay: number };
 };
 
 // The litres of hi-octane counted: never more than the trip burns, and none until its price is known.
@@ -54,7 +54,7 @@ export function computeTrip(i: TripInput, o: { km: number; fuel: FuelPrice | nul
   const foodPerPersonDay = i.food ?? (i.meals === "none" ? 0 : i.meals === "home" ? HOME_FOOD_PER_DAY : STYLES[i.meals ?? i.style].foodPerPersonDay);
   const fuelPrice = i.fuelPrice ?? o.fuel?.price ?? 0;
   const parkingPerDay = local ? PARKING_PER_DAY : 0;
-  const hirePerDay = i.hire ? HIRE_PER_DAY[i.vehicle as VehicleId] : 0;
+  const rentPerDay = i.rental ? i.rent ?? 0 : 0; // always the traveller's: input.ts requires it
   const litres = (o.km / i.mileage) * o.fuelFactor;
   const octane = octaneIn(i, litres);
   const days = i.nights + 1;
@@ -64,7 +64,7 @@ export function computeTrip(i: TripInput, o: { km: number; fuel: FuelPrice | nul
   const lines: CostLine[] = [
     { category: "fuel", amount: Math.round(fuelCost(i, litres, fuelPrice)), trust: i.fuelPrice != null ? "yours" : o.fuelFactor > 1 || octane || o.fuel?.average ? "estimate" : "live" },
     { category: "toll", amount: o.tolls.total, trust: tollsVerified ? "verified" : "estimate" },
-    ...(i.hire ? [{ category: "hire" as const, amount: days * hirePerDay + i.nights * DRIVER_PER_NIGHT, trust: "estimate" as const }] : []),
+    ...(i.rental ? [{ category: "rental" as const, amount: Math.round(days * rentPerDay), trust: "yours" as const }] : []),
     { category: "food", amount: Math.round(i.travellers * days * foodPerPersonDay), trust: i.food == null ? "estimate" : "yours" },
     { category: "stay", amount: i.stay === "own" ? 0 : Math.round(i.nights * rooms * roomPerNight), trust: i.roomRate == null ? "estimate" : "yours" },
     ...(local ? [{ category: "parking" as const, amount: days * parkingPerDay, trust: "estimate" as const }] : []),
@@ -86,6 +86,6 @@ export function computeTrip(i: TripInput, o: { km: number; fuel: FuelPrice | nul
     fuelFactor: o.fuelFactor,
     hill,
     peakSeason,
-    rates: { foodPerPersonDay, roomPerNight, parkingPerDay, hirePerDay },
+    rates: { foodPerPersonDay, roomPerNight, parkingPerDay, rentPerDay },
   };
 }

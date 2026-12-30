@@ -15,6 +15,7 @@ import { FLAT, LOOKS, LOOP, along, hourOf, landHeight, lightAt, terrain } from "
 import { bodyOutline, lineAt, roofLine, shapeOf } from "../components/vehicleShapes.ts";
 import plazaSeed from "./plazas.seed.json" with { type: "json" };
 import { ur } from "../i18n/ur.ts";
+import { readFileSync } from "node:fs";
 import { withCurrency } from "../i18n/locales.ts";
 import { incr, getJSON, setJSON } from "./store.ts";
 import { decodePolyline, encodePolyline, resampleLine } from "./polyline.ts";
@@ -32,7 +33,7 @@ const P = (id: string) => PLACES[id];
 const petrol: FuelPrice = { fuel: "petrol", price: 313, effectiveFrom: "2026-12-12", source: "OGRA", sourceUrl: "" };
 const m2: TollRoad = { ref: "M-2", name: "M-2", lengthKm: 359, fares: { car: 1430, wagon: 2390 }, verifiedOn: "2026-07-06", sourceUrl: null };
 const ref: RefData = { fuel: [petrol], roads: [m2], plazas: [] };
-const base: TripInput = { country: "PK", from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", model: null, fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, stay: "hotel", style: "std", meals: null, roomRate: null, food: null, fuelPrice: null, octane: 0, octanePrice: null, extra: 0, hire: false, month: null };
+const base: TripInput = { country: "PK", from: P("lahore"), to: P("murree"), stops: [], trip: "return", vehicle: "sedan", model: null, fuel: "petrol", mileage: 12, travellers: 5, nights: 2, rooms: null, stay: "hotel", style: "std", meals: null, roomRate: null, food: null, fuelPrice: null, octane: 0, octanePrice: null, extra: 0, rental: false, rent: null, month: null };
 const noTolls = (total = 0): TollResult => ({ items: [], total, missing: [], noFare: [], noRoadNames: false, unknown: false });
 // A trip in Germany: no figures of our own there, so the traveller's prices are required.
 const berlin = { name: "Berlin", lat: 52.52, lng: 13.405 }, munich = { name: "Munich", lat: 48.137, lng: 11.575 };
@@ -428,13 +429,12 @@ test("fuel: days since a price took effect", () => {
   assert.equal(daysSince("2026-12-17", new Date("2026-12-17T10:00:00Z")), 0);
 });
 
-test("hire: a hired car adds a day rate and the driver's nights; own car adds nothing", () => {
+test("rental: the traveller's rent for each day of the trip; own car adds nothing", () => {
   const o = { km: 600, fuel: petrol, fuelFactor: 1, tolls: noTolls() };
-  const hired = computeTrip({ ...base, hire: true }, o);
-  const own = computeTrip(base, o);
-  assert.equal(hired.lines.find((l) => l.category === "hire")?.amount, 3 * 9000 + 2 * 2000); // sedan: 3 days, 2 nights
-  assert.equal(own.lines.some((l) => l.category === "hire"), false);
-  assert.equal(hired.total - own.total, 31000);
+  const rented = computeTrip({ ...base, rental: true, rent: 7500 }, o), own = computeTrip(base, o);
+  assert.deepEqual(rented.lines.find((l) => l.category === "rental"), { category: "rental", amount: 3 * 7500, trust: "yours" }); // 2 nights: 3 days
+  assert.equal(own.lines.some((l) => l.category === "rental"), false);
+  assert.equal(rented.total - own.total, 22500);
 });
 
 test("season: summer raises the typical hill hotel rate, never a rate the traveller typed or a plains trip", () => {
@@ -457,13 +457,18 @@ test("passes: found on the route line, closed only outside their open months", (
   assert.deepEqual(closedPasses(["babusar"], null), []); // no month, no warning (the result shows the usual months)
 });
 
-test("input: hire and month survive the share link and are checked", () => {
-  const r = parseTripInput(fromQuery(new URLSearchParams(toQuery({ ...base, hire: true, month: 6 }))));
-  assert.ok(r.ok && r.input.hire === true && r.input.month === 6);
+test("input: rental and month survive the share link and are checked", () => {
+  const r = parseTripInput(fromQuery(new URLSearchParams(toQuery({ ...base, rental: true, rent: 7500, month: 6 }))));
+  assert.ok(r.ok && r.input.rental && r.input.rent === 7500 && r.input.month === 6);
   const plain = parseTripInput(fromQuery(new URLSearchParams(toQuery(base))));
-  assert.ok(plain.ok && plain.input.hire === false && plain.input.month === null);
-  const bad = parseTripInput({ ...base, hire: "maybe", month: 13 });
-  assert.ok(!bad.ok && bad.errors.includes("hire") && bad.errors.includes("month"));
+  assert.ok(plain.ok && plain.input.rental === false && plain.input.rent === null && plain.input.month === null);
+  const bad = parseTripInput({ ...base, rental: "maybe", month: 13 });
+  assert.ok(!bad.ok && bad.errors.includes("rental") && bad.errors.includes("month"));
+  // A rental car always needs its rent; so does an old link's hired car, which never carried one.
+  for (const raw of [{ ...base, rental: true }, { ...base, rental: undefined, hire: "1" }, { ...base, rental: true, rent: 0 }]) {
+    const r = parseTripInput(raw);
+    assert.ok(!r.ok && r.errors.join() === "rent");
+  }
 });
 
 test("input: a damaged share link fails with keys the screen can explain", () => {
@@ -479,7 +484,7 @@ test("any country: the traveller's prices are required where we hold none, and s
   const bare = parseTripInput({ ...abroad, fuelPrice: null, roomRate: null, food: null });
   assert.ok(!bare.ok && ["roomRate", "food"].every((e) => bare.errors.includes(e as never)));
   assert.ok(parseTripInput({ ...abroad, roomRate: null, nights: 0 }).ok); // a day trip needs no hotel price
-  assert.ok(!parseTripInput({ ...abroad, hire: true }).ok); // no hire rates outside Pakistan
+  assert.ok(parseTripInput({ ...abroad, rental: true, rent: 45 }).ok);
   assert.ok(!parseTripInput({ ...abroad, country: "Germany" }).ok);
   const link = new URLSearchParams(toQuery(base));
   assert.equal(link.get("country"), "PK"); // always in the link, so one without it is known to be old
@@ -749,4 +754,16 @@ test("some litres of hi-octane are counted at their own price, the rest at the p
   const noPrice = parseTripInput({ ...mix, octanePrice: null }), junk = parseTripInput({ ...mix, octane: -3 });
   assert.ok(!noPrice.ok && noPrice.errors.includes("fuelPriceIn"));
   assert.ok(!junk.ok && junk.errors.includes("octane"));
+});
+
+test("highlight marks are only in texts that draw them, in pairs", () => {
+  const drawn = /^\s*(sub: "\*\*|nextHint|hint|\[|intro|\w+Body: ")/;
+  for (const lang of ["en", "ur"]) {
+    const marked = readFileSync(new URL(`../i18n/${lang}.ts`, import.meta.url), "utf8").split("\n").filter((l) => l.includes("**") && !l.startsWith("//"));
+    assert.ok(marked.length > 20);
+    for (const line of marked) {
+      assert.match(line, drawn);
+      assert.equal(line.split("**").length % 2, 1, line);
+    }
+  }
 });

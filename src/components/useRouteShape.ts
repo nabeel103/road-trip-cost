@@ -25,12 +25,17 @@ function straight(places: Place[]): RouteShape {
   return { problem, options: [{ line: places.map((p) => [p.lat, p.lng]), at: cum.map((c) => c / total), km: null, minutes: null, road: null, land: null }], places };
 }
 
+const keyOf = (places: Place[], country: TripInput["country"]) => JSON.stringify([places.map((p) => [p.lat, p.lng]), country]);
+// The land along a road the planner has already asked for; null (nothing is asked) when the trip was opened by a link.
+export const landOf = (trip: TripInput, pick: number) =>
+  known.get(keyOf([trip.from, ...trip.stops.filter(hasPlace), trip.to], trip.country))?.options[pick]?.land ?? null;
+
 // on: false where nothing shows the road, so nothing is asked.
 export function useRouteShape(trip: TripInput, on: boolean): RouteShape | null {
   const ready = on && hasPlace(trip.from) && hasPlace(trip.to);
   const names = ready ? JSON.stringify([trip.from, ...trip.stops.filter(hasPlace), trip.to].map(({ name, lat, lng }) => ({ name, lat, lng }))) : "";
   const places = useMemo<Place[]>(() => (names ? JSON.parse(names) : []), [names]);
-  const key = ready ? JSON.stringify([places.map((p) => [p.lat, p.lng]), trip.country]) : "";
+  const key = ready ? keyOf(places, trip.country) : "";
   const [failed, setFailed] = useState(""); // the trip whose roads could not be asked for
   const [, answered] = useState(0);
   const same = ready && samePlace(places[0], places[places.length - 1]);

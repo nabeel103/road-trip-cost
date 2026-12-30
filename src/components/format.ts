@@ -1,5 +1,5 @@
 // Presentation: builds user-facing text from domain numbers. Logic lives here once; words come from the dictionary (t).
-import { DRIVER_PER_NIGHT, HOME_COUNTRY, VEHICLES, currencyOf, modelOf, unitOf } from "@/lib/data.ts";
+import { HOME_COUNTRY, VEHICLES, currencyOf, modelOf, unitOf } from "@/lib/data.ts";
 import type { TripInput } from "@/lib/input.ts";
 import type { CostLine, TripResult } from "@/lib/cost.ts";
 import type { TollItem } from "@/lib/tolls.ts";
@@ -54,7 +54,7 @@ export function costDetail(t: Dict, line: CostLine, r: TripResult, trip: TripInp
     case "toll": return tollNames.length ? [...new Set(tollNames)].join(t.listSep) : tollsKnown ? t.cost.noTolls : t.cost.unknownTolls;
     case "food": return t.cost.food(t.people(trip.travellers), t.days(r.days), t.rs(r.rates.foodPerPersonDay));
     case "stay": return trip.nights ? t.cost.stay(t.nights(trip.nights), t.rooms(r.rooms), t.rs(r.rates.roomPerNight)) + (r.peakSeason ? t.cost.peak : "") : t.cost.dayTrip;
-    case "hire": return t.cost.hire(t.days(r.days), t.rs(r.rates.hirePerDay), trip.nights ? t.rs(DRIVER_PER_NIGHT) : null);
+    case "rental": return t.cost.rental(t.days(r.days), t.rs(r.rates.rentPerDay));
     case "parking": return t.cost.parking(t.days(r.days), t.rs(r.rates.parkingPerDay));
     case "other": return t.cost.extraYours;
   }
