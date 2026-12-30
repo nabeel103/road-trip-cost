@@ -13,12 +13,13 @@ const nights = (n: number) => plural(n, "night");
 export const en = {
   dateLocale: "en-GB",
   meta: {
-    title: "Road Trip Cost: what will your road trip cost?",
-    description: "Know your road trip cost before you go: Fuel, Tolls, Food and Hotel in one clear total, with each person's share. Free, no sign-up.",
+    title: "Road Trip Cost Calculator: Fuel, Tolls & Hotel",
+    description: "Work out what a road trip will cost, in Pakistan or abroad: fuel, motorway tolls, hotel and food in one total, with each person's share. Free, no sign-up.",
   },
   appName: "Road Trip Cost",
   languageLabel: "Language",
   privacy: "Privacy",
+  pages: { label: "More pages", tolls: "Motorway tolls", fuel: "Petrol price today", about: "About" },
   ad: "Advertisement",
   footer: {
     before: "In Pakistan, fuel prices are OGRA's, from OilPrices.pk (CC BY 4.0), and motorway tolls are NHA rates from July 2026 as reported in the press; highway plaza fees are estimates until verified. Elsewhere, tolls are Google Maps estimates where Google has them, petrol and diesel start from country averages by OpenVan.camp (CC BY 4.0), and you enter hotel and food prices. Toll plaza locations © ",
@@ -71,8 +72,8 @@ export const en = {
   each: (amount: string) => `${amount} each`,
 
   landing: {
-    title: "Know your trip cost before you go",
-    sub: "Fuel, Tolls, Food and Hotel in one clear total, split for everyone.\nFree, no sign-up.",
+    title: "Know your road trip cost before you go",
+    sub: "Fuel, Tolls, Food and Hotel in one calculator, split for everyone.\nFree, no sign-up.",
     places: "Places in driving order",
     from: "Start",
     to: "Destination",

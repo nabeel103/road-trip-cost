@@ -1,29 +1,28 @@
 // Every figure the estimates use, with where it comes from. Built from the data the calculator itself reads
 // (refdata.ts, data.ts), so this page cannot say something else than the prices do. Words: t.sources.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { DICTS } from "@/i18n/index.ts";
-import { LANGUAGE_NAMES, LOCALES, isLocale } from "@/i18n/locales.ts";
+import { isLocale, type Locale } from "@/i18n/locales.ts";
 import { DRIVER_PER_NIGHT, HILL_FUEL_FACTOR, HILL_PEAK_FACTOR, HIRE_PER_DAY, HOME_FOOD_PER_DAY, PARKING_PER_DAY, SEASONAL_PASSES, STYLES, VEHICLES, type StyleId } from "@/lib/data.ts";
 import { FUEL_API_HOME } from "@/lib/fuel.ts";
 import { WORLD_FUEL_HOME } from "@/lib/worldFuel.ts";
 import { MOTORWAY_LENGTHS_URL, PLAZA_FARE_URL, getRefData } from "@/lib/refdata.ts";
-import { alternates } from "@/lib/site.ts";
+import { NO_RATE_ROADS } from "@/lib/motorways.ts";
+import { pageGraph, pageMetadata } from "@/lib/site.ts";
 import { AdSlot } from "@/components/AdSlot";
 import { dateLabel, named } from "@/components/format";
-import { PILL, PLATE } from "@/components/styles";
+import { PageShell, PlanButton } from "@/components/PageShell";
+
+const info = (lang: Locale) => {
+  const { sources: s, appName } = DICTS[lang];
+  return { title: `${s.title} | ${appName}`, description: s.intro, siteName: appName };
+};
 
 export async function generateMetadata({ params }: PageProps<"/[lang]/sources">): Promise<Metadata> {
   const { lang } = await params;
-  if (!isLocale(lang)) return {};
-  const { sources: s, appName } = DICTS[lang];
-  return {
-    title: `${s.title} | ${appName}`,
-    description: s.intro,
-    alternates: alternates(lang, "/sources"),
-  };
+  return isLocale(lang) ? pageMetadata(lang, "/sources", info(lang)) : {};
 }
 
 const Out = ({ href, children }: { href: string; children: ReactNode }) => (
@@ -63,20 +62,7 @@ export default async function Sources({ params }: PageProps<"/[lang]/sources">) 
   const own = plazas.filter((p) => p.verifiedOn), standard = plazas.find((p) => !p.verifiedOn);
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="flex items-center gap-3 px-4 py-4 sm:px-8">
-        <Link href={`/${lang}`} className={PLATE}>{t.appName}</Link>
-        <nav aria-label={t.languageLabel} className="ms-auto flex gap-1">
-          {LOCALES.filter((l) => l !== lang).map((l) => (
-            <Link key={l} href={`/${l}/sources`} lang={l} className={PILL}>{LANGUAGE_NAMES[l]}</Link>
-          ))}
-        </nav>
-      </header>
-      <main className="mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-10 p-4 py-8 sm:p-8">
-        <div className="flex flex-col gap-3">
-          <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-balance m-0">{s.title}</h1>
-          <p className="m-0 text-muted">{s.intro}</p>
-        </div>
+    <PageShell lang={lang} path="/sources" title={s.title} intro={s.intro} graph={pageGraph(lang, "/sources", info(lang), fuel[0].effectiveFrom)}>
 
         <Section title={s.fuelTitle} body={s.fuelBody}>
           {fuel.map((f) => <Row key={f.fuel} name={t.fuels[f.fuel]} value={t.perLitre(t.rs(f.price))} detail={`${named(t, f.source)}${t.listSep}${dateLabel(t, f.effectiveFrom)}`} href={f.sourceUrl} link={s.open} />)}
@@ -90,7 +76,7 @@ export default async function Sources({ params }: PageProps<"/[lang]/sources">) 
         <Section title={s.motorwayTitle} body={s.motorwayBody}>
           {roads.map((r) => <Row key={r.ref} name={named(t, r.name)} value={fares(r.fares)} detail={`${t.km(r.lengthKm)}${t.listSep}${checked(r.verifiedOn)}`} href={r.sourceUrl} link={s.open} />)}
           <Row name={s.lengths} href={MOTORWAY_LENGTHS_URL} link="Wikipedia" />
-          <Row name={s.missing} value="M-9, M-10, M-11, N-15" detail={s.missingBody} />
+          <Row name={s.missing} value={NO_RATE_ROADS.join(t.listSep)} detail={s.missingBody} />
         </Section>
 
         <Section title={s.plazaTitle} body={s.plazaBody(plazas.length)}>
@@ -127,8 +113,7 @@ export default async function Sources({ params }: PageProps<"/[lang]/sources">) 
         </Section>
 
         <Section title={s.yoursTitle} body={s.yoursBody} />
-        <Link href={`/${lang}`} className="self-start inline-flex min-h-11 items-center rounded-full bg-go px-6 font-bold text-ink no-underline transition hover:bg-go-strong">{s.back}</Link>
-      </main>
-    </div>
+        <PlanButton lang={lang} />
+    </PageShell>
   );
 }

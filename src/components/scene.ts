@@ -349,13 +349,15 @@ export function createScene(cv: HTMLCanvasElement, first: SceneInput) {
     const middleOf = curve.getSpacedPoints(Math.ceil(L / 3)), uAt = (i: number) => i / (middleOf.length - 1);
     const road = [...middleOf, ...middleOf.flatMap((_, i) => (apart(uAt(i)) > 0.1 ? [beside(uAt(i), -apart(uAt(i)))] : []))];
     const rises = middleOf.map((_, i) => landOn("rise", uAt(i))), towns = middleOf.map((_, i) => landOn("town", uAt(i)));
+    // Flat arrays: the land asks this for 53,000 points, each against the whole road, and the page waits meanwhile.
+    const roadX = Float64Array.from(road, (q) => q.x), roadZ = Float64Array.from(road, (q) => q.z), middles = middleOf.length;
     const ground = (x: number, z: number): Ground => {
       let near = Infinity, sum = 0, rise = 0, town = 0;
-      road.forEach((q, i) => {
-        const d = (q.x - x) ** 2 + (q.z - z) ** 2;
+      for (let i = 0; i < roadX.length; i++) {
+        const dx = roadX[i] - x, dz = roadZ[i] - z, d = dx * dx + dz * dz;
         if (d < near) near = d;
-        if (i < middleOf.length) { const w = 1 / (d + 350) ** 2; sum += w; rise += w * rises[i]; town += w * towns[i]; }
-      });
+        if (i < middles) { const e = d + 350, w = 1 / (e * e); sum += w; rise += w * rises[i]; town += w * towns[i]; }
+      }
       return { far: Math.sqrt(near), rise: rise / sum, town: town / sum };
     };
     const fromRoad = (x: number, z: number) => { let m = Infinity; for (const q of road) { const d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < m) m = d; } return Math.sqrt(m); };

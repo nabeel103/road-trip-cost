@@ -5,6 +5,22 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/I18n.tsx";
 import type { SceneInput } from "./scene";
 
+// Without a graphics chip the browser draws WebGL on the processor, which freezes the page: the sky stays instead.
+function hasGraphicsChip() {
+  const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  return !!gl;
+}
+
+// Runs once the page has loaded and has nothing more urgent to do, so the form answers first. Returns a cancel.
+function whenIdle(run: () => void) {
+  let id = 0;
+  const idle = "requestIdleCallback" in window; // not in older Safari
+  const wait = () => { id = idle ? requestIdleCallback(run, { timeout: 2000 }) : window.setTimeout(run, 300); };
+  if (document.readyState === "complete") wait(); else window.addEventListener("load", wait, { once: true });
+  return () => { window.removeEventListener("load", wait); if (idle) cancelIdleCallback(id); else clearTimeout(id); };
+}
+
 export default function RoadScene(props: SceneInput) {
   const t = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -22,12 +38,15 @@ export default function RoadScene(props: SceneInput) {
 
   useEffect(() => {
     let gone = false;
-    import("./scene").then(({ createScene }) => {
-      if (gone || !canvas.current) return;
-      live.current = createScene(canvas.current, JSON.parse(latest.current));
-      setShown(true);
-    }).catch((e) => console.warn("3D road not available", e));
-    return () => { gone = true; live.current?.dispose(); live.current = null; };
+    const cancel = whenIdle(() => {
+      if (!hasGraphicsChip()) return;
+      import("./scene").then(({ createScene }) => {
+        if (gone || !canvas.current) return;
+        live.current = createScene(canvas.current, JSON.parse(latest.current));
+        setShown(true);
+      }).catch((e) => console.warn("3D road not available", e));
+    });
+    return () => { gone = true; cancel(); live.current?.dispose(); live.current = null; };
   }, []);
 
   return (

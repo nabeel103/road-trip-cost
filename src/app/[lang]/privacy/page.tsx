@@ -1,13 +1,12 @@
 // What the site keeps and who else sees it. AdSense requires this page. The words live here, not in the dictionaries,
 // because those are sent to every visitor's browser. Keep it true: change it when what the site stores or loads changes.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DICTS } from "@/i18n/index.ts";
-import { LANGUAGE_NAMES, LOCALES, isLocale, type Locale } from "@/i18n/locales.ts";
+import { isLocale, type Locale } from "@/i18n/locales.ts";
 import { ADSENSE_CLIENT } from "@/lib/ads.ts";
-import { alternates } from "@/lib/site.ts";
-import { PILL, PLATE } from "@/components/styles";
+import { pageMetadata } from "@/lib/site.ts";
+import { PageShell, Paragraph, TextSection } from "@/components/PageShell";
 
 type Words = { intro: string; sections: [string, string][]; analytics: [string, string]; ads: [string, string]; links: [string, string][] };
 const WORDS: Record<Locale, Words> = {
@@ -39,7 +38,7 @@ export async function generateMetadata({ params }: PageProps<"/[lang]/privacy">)
   const { lang } = await params;
   if (!isLocale(lang)) return {};
   const { privacy, appName } = DICTS[lang];
-  return { title: `${privacy} | ${appName}`, description: WORDS[lang].intro, alternates: alternates(lang, "/privacy") };
+  return pageMetadata(lang, "/privacy", { title: `${privacy} | ${appName}`, description: WORDS[lang].intro, siteName: appName });
 }
 
 export default async function Privacy({ params }: PageProps<"/[lang]/privacy">) {
@@ -48,28 +47,13 @@ export default async function Privacy({ params }: PageProps<"/[lang]/privacy">) 
   const t = DICTS[lang], w = WORDS[lang];
   const sections = [...w.sections, ...(process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN ? [w.analytics] : []), ...(ADSENSE_CLIENT ? [w.ads] : [])];
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="flex items-center gap-3 px-4 py-4 sm:px-8">
-        <Link href={`/${lang}`} className={PLATE}>{t.appName}</Link>
-        <nav aria-label={t.languageLabel} className="ms-auto flex gap-1">
-          {LOCALES.filter((l) => l !== lang).map((l) => <Link key={l} href={`/${l}/privacy`} lang={l} className={PILL}>{LANGUAGE_NAMES[l]}</Link>)}
-        </nav>
-      </header>
-      <main className="mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-8 p-4 py-8 sm:p-8">
-        <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-balance m-0">{t.privacy}</h1>
-        <p className="m-0 text-muted">{w.intro}</p>
-        {sections.map(([title, body]) => (
-          <section key={title} className="flex flex-col gap-3">
-            <h2 className="font-display text-2xl font-extrabold tracking-tight m-0">{title}</h2>
-            <p className="m-0 text-muted">{body}</p>
-          </section>
-        ))}
+    <PageShell lang={lang} path="/privacy" title={t.privacy} intro={w.intro}>
+        {sections.map(([title, body]) => <TextSection key={title} title={title}><Paragraph>{body}</Paragraph></TextSection>)}
         {ADSENSE_CLIENT && (
           <ul className="m-0 list-none p-0">
             {w.links.map(([name, href]) => <li key={href}><a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-brand underline">{name}</a></li>)}
           </ul>
         )}
-      </main>
-    </div>
+    </PageShell>
   );
 }

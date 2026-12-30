@@ -7,7 +7,7 @@ import { OpeningScript } from "@/components/OpeningScript";
 import { I18nProvider } from "@/i18n/I18n.tsx";
 import { LOCALES, dirOf, isLocale } from "@/i18n/locales.ts";
 import { ADSENSE_CLIENT } from "@/lib/ads.ts";
-import { SITE_URL, alternates } from "@/lib/site.ts";
+import { SITE_URL, pageMetadata } from "@/lib/site.ts";
 import "../globals.css";
 
 // Latin text uses these; Arabic letters fall through to the Urdu font (globals.css stacks).
@@ -34,13 +34,11 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
   const { meta, appName } = DICTS[lang];
   return {
     metadataBase: new URL(SITE_URL),
-    title: meta.title,
-    description: meta.description,
-    alternates: alternates(lang),
+    ...pageMetadata(lang, "", { ...meta, siteName: appName }),
+    // Proves to Google and Bing whose site this is, for their webmaster tools.
+    verification: { google: process.env.GOOGLE_SITE_VERIFICATION, ...(process.env.BING_SITE_VERIFICATION && { other: { "msvalidate.01": process.env.BING_SITE_VERIFICATION } }) },
     // Shows AdSense whose site this is, without loading its script (AdSlot.tsx does that, late).
     ...(ADSENSE_CLIENT && { other: { "google-adsense-account": ADSENSE_CLIENT } }),
-    openGraph: { title: meta.title, description: meta.description, siteName: appName, locale: lang, type: "website", images: [{ url: "/api/og", width: 1200, height: 630 }] },
-    twitter: { card: "summary_large_image" },
   };
 }
 

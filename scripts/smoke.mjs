@@ -54,7 +54,7 @@ const checks = {
   "home page describes itself to search engines, in valid JSON": async () => {
     const html = await (await fetch(`${BASE}/ur`)).text();
     const data = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
-    assert.deepEqual(data["@graph"].map((x) => x["@type"]), ["WebApplication", "FAQPage"]);
+    assert.deepEqual(data["@graph"].map((x) => x["@type"]), ["Organization", "WebSite", "WebApplication", "FAQPage"]);
     assert.match(html, /hrefLang="x-default"/i);
   },
   "ads are all on or all off, and Google's script is never in the first HTML": async () => {
@@ -64,6 +64,35 @@ const checks = {
     if (on) assert.match(await ads.text(), /^google\.com, pub-\d+, DIRECT, f08c47fec0942fa0$/m);
     assert.ok(!html.includes("adsbygoogle.js"));
     assert.equal((await (await fetch(`${BASE}/en/privacy`)).text()).includes("Google AdSense"), on);
+  },
+  "crawlers get title, description and canonical in <head>, each page its own": async () => {
+    const seen = new Set();
+    for (const path of ["/en", "/ur", ...["motorway-tolls", "petrol-price", "about", "sources", "privacy"].flatMap((p) => [`/en/${p}`, `/ur/${p}`])]) {
+      for (const bot of ["Googlebot/2.1", "OAI-SearchBot/1.0", "PerplexityBot/1.0", "Claude-SearchBot/1.0", "ChatGPT-User/1.0", "WhatsApp/2.0"]) {
+        const html = await (await fetch(`${BASE}${path}`, { headers: { "user-agent": bot } })).text(), head = html.slice(0, html.indexOf("</head>"));
+        const title = head.match(/<title>([^<]+)/)?.[1];
+        assert.ok(title && /name="description"/.test(head), `${path} ${bot}`);
+        assert.ok(head.match(/rel="canonical" href="([^"]+)/)?.[1].endsWith(path), `${path} ${bot} canonical`);
+        assert.equal(head.match(/og:title" content="([^"]+)/)?.[1], title, path);
+        assert.equal((html.match(/<h1/g) ?? []).length, 1, path);
+        seen.add(title);
+      }
+    }
+    assert.equal(seen.size, 12);
+  },
+  "the worked example and the tolls page add up": async () => {
+    const num = (s) => Number(s.replace(/\D/g, "")), text = async (p) => (await (await fetch(`${BASE}${p}`)).text()).replace(/<[^>]+>/g, "");
+    const [, total, fuel, toll] = (await text("/en")).match(/costs about (Rs [\d,]+) one way: (Rs [\d,]+) for petrol and (Rs [\d,]+) in tolls/);
+    assert.equal(num(total), num(fuel) + num(toll));
+    for (const n of [total, fuel, toll]) assert.ok((await text("/en/motorway-tolls")).includes(n), n);
+  },
+  "robots.txt lets sites load the share image, not the rest of the API": async () => {
+    assert.match(await (await fetch(`${BASE}/robots.txt`)).text(), /Allow: \/api\/og\nDisallow: \/api\/$/m);
+  },
+  "sitemap pages all open": async () => {
+    const xml = await (await fetch(`${BASE}/sitemap.xml`)).text(), paths = [...xml.matchAll(/<loc>([^<]+)/g)].map((m) => new URL(m[1]).pathname);
+    assert.equal(paths.length, 12);
+    for (const p of [...paths, "/llms.txt"]) assert.equal((await fetch(`${BASE}${p}`)).status, 200, p);
   },
   "sitemap lists both languages": async () => {
     const xml = await (await fetch(`${BASE}/sitemap.xml`)).text();

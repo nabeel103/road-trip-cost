@@ -14,7 +14,13 @@ const securityHeaders = [
   { key: "Content-Security-Policy", value: `frame-ancestors 'none'; frame-src ${frames}; object-src 'none'; base-uri 'self'; form-action 'self'` },
 ];
 
+// Who gets the title, description and canonical link inside <head>. The home page's wait for the share link's query, so
+// Next sends them later, in <body>, where crawlers that run no JavaScript may miss them. This replaces Next's own list
+// (next/dist/shared/lib/router/utils/html-bots.js): "bot" covers most of it and the AI crawlers, the rest is named.
+const htmlLimitedBots = /bot|crawler|spider|-Google|Google-|googleweblight|Chrome-Lighthouse|Slurp|yandex|sogou|tumblr|vkShare|quora link preview|ia_archiver|BingPreview|facebookexternalhit|facebookcatalog|meta-external|meta-webindexer|WhatsApp|SkypeUriPreview|Yeti|ChatGPT-User|Claude-User|Perplexity-User/i;
+
 const nextConfig: NextConfig = {
+  htmlLimitedBots,
   cacheComponents: true,
   headers: async () => [{ source: "/:path*", headers: securityHeaders }],
   partialPrefetching: true,

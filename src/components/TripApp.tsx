@@ -2,7 +2,7 @@
 // Composes the journey: landing → questions → calculating → result (or error). State lives in useTrip.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import RoadScene from "./RoadScene";
 import { useRouteShape } from "./useRouteShape";
 import { LiveMap } from "./LiveMap";
@@ -123,7 +123,8 @@ function useTopOfScreen(screen: Screen, step: number) {
   }, [key]);
 }
 
-export default function TripApp() {
+// children: more of the first screen's page, made on the server (the worked example).
+export default function TripApp({ children }: { children?: ReactNode }) {
   const t = useTrip();
   useTopOfScreen(t.screen, t.step);
   const d = useT(), locale = useLocale();
@@ -190,6 +191,7 @@ export default function TripApp() {
       )}
 
       {landing && <About />}
+      {landing && children}
       {landing && <div className="relative z-10 bg-surface"><div className="mx-auto w-full max-w-[1280px] px-5 pb-12 empty:hidden sm:px-8"><AdSlot at="home" /></div></div>}
 
       {/* A shared link on its way to its estimate: the colour the estimate opens on, nothing to look at and lose. */}
