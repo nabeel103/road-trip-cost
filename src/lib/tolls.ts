@@ -70,10 +70,11 @@ export function bearing(a: LatLng, b: LatLng): number {
 
 const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 
-// Road refs like "M-2", "N-5", "M 2", "N5" -> "M-2" / "N-5". A step may carry several ("M-1;N-5").
+// Road refs like "M-2", "N-5", "M 2", "N5" -> "M-2" / "N-5". A step may carry several ("M-1;N-5"), each given once:
+// Google repeats the road ("onto N-5, Continue to follow N-5"), which must not count its km twice.
 export function roadRefs(ref: string | null): string[] {
   if (!ref) return [];
-  return [...ref.matchAll(/\b([MN])\s?-?\s?(\d{1,3})\b/g)].map((m) => `${m[1]}-${m[2]}`);
+  return [...new Set([...ref.matchAll(/\b([MN])\s?-?\s?(\d{1,3})\b/g)].map((m) => `${m[1]}-${m[2]}`))];
 }
 
 // How many times the route passes a plaza: each entry into the 120 m zone counts once,
@@ -178,10 +179,16 @@ function unknownHighways(steps: RouteStep[], plazas: TollPlaza[]): string[] {
   return [...km].filter(([ref, d]) => d > MIN_UNKNOWN_ROAD_KM && !known.has(ref)).map(([ref]) => ref);
 }
 
+// Google sometimes names a long toll stretch only by its Asian Highway number ("merge onto AH1, Toll road" for most of
+// the M-2). AH1 runs over several of our roads, so which toll is due is not known: say so rather than leave it out.
+const unnumberedTollRoads = (steps: RouteStep[]) =>
+  steps.filter((s) => s.km > MIN_UNKNOWN_ROAD_KM && /\bToll road\b/.test(s.ref ?? "") && !roadRefs(s.ref).length).flatMap((s) => s.ref!.match(ASIAN_HIGHWAY)?.[0] ?? []);
+export const ASIAN_HIGHWAY = /\bAH\d+\b/;
+
 export function computeTolls(line: LatLng[], steps: RouteStep[], roads: TollRoad[], plazas: TollPlaza[], cls: VehicleClass): TollResult {
   const missing = new Set<string>(), noFare = new Set<string>();
   const items = [...motorwayTolls(steps, roads, cls, missing, noFare), ...plazaTolls(line, steps, plazas, cls, missing, noFare)];
-  for (const ref of unknownHighways(steps, plazas)) missing.add(ref);
+  for (const ref of [...unknownHighways(steps, plazas), ...unnumberedTollRoads(steps)]) missing.add(ref);
   const totalKm = steps.reduce((a, s) => a + s.km, 0);
   const noRoadNames = totalKm > MIN_KM_FOR_NAMES && !steps.some((s) => roadRefs(s.ref).length);
   return { items, total: items.reduce((a, t) => a + t.amount, 0), missing: [...missing], noFare: [...noFare], noRoadNames, unknown: false };

@@ -1,5 +1,5 @@
 // Adapter: driving routes from Google Routes, OpenRouteService or OSRM, converted to the use case's RouteData.
-import { roadRefs, type LatLng, type RouteToll } from "./tolls.ts";
+import { mainRoad, roadRefs, type LatLng, type RouteToll } from "./tolls.ts";
 import { decodePolyline } from "./polyline.ts";
 import { MOTORWAY_VIAS, MOTORWAY_DETOUR, kmBetween } from "./data.ts";
 import { getJSON, setJSON } from "./store.ts";
@@ -8,7 +8,7 @@ import { townsNear, type Town } from "./places.ts";
 import type { RouteData as Route } from "./trip.ts";
 
 const CACHE_TTL_SEC = 7 * 24 * 3600; // roads rarely change; a week keeps routing bills down
-const MAX_OPTIONS = 3; // Google gives at most 3 (and none with stops); the motorway option may take the last place
+const MAX_OPTIONS = 3; // Google gives at most 3 (and none with stops); the motorway or highway option may take the last place
 
 export class RoutingError extends Error {}
 // The service answered: there is no road between these places (a sea in between, say). Trying again will not help.
@@ -19,9 +19,9 @@ export class NoRouteError extends RoutingError {}
 // else the public OSRM demo server: development only, refused in production unless ALLOW_DEMO_ROUTING is set.
 // Cached in the shared store (src/lib/store.ts) by the exact points.
 // tolls: also ask for the provider's toll estimate (Google only; it bills that at a higher tier, so only where we
-// hold no toll data). The motorway option is for the home country's motorways, so it is skipped then.
+// hold no toll data). The motorway and highway options are for the home country's roads, so they are skipped then.
 export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[]> {
-  const key = `routes3:${tolls ? "tolls2:" : ""}${points.map((p) => p.join(",")).join(";")}`;
+  const key = `routes4:${tolls ? "tolls2:" : ""}${points.map((p) => p.join(",")).join(";")}`;
   const hit = await getJSON<Route[]>(key);
   if (hit) return hit;
   const { GOOGLE_MAPS_API_KEY: google, ORS_API_KEY: ors, NODE_ENV, ALLOW_DEMO_ROUTING } = process.env;
@@ -30,7 +30,13 @@ export async function getRoutes(points: LatLng[], tolls = false): Promise<Route[
     throw new RoutingError("no routing key");
   }
   const fetchRoutes = (p: LatLng[]) => (google ? viaGoogle(p, google, tolls) : ors ? viaOrs(p, ors) : viaOsrm(p));
-  const options = async (p: LatLng[]) => (tolls ? await fetchRoutes(p) : await withMotorwayOption(p, await fetchRoutes(p), fetchRoutes));
+  const options = async (p: LatLng[]) => {
+    const found = await fetchRoutes(p);
+    if (tolls) return found;
+    const routes = await withMotorwayOption(p, found, fetchRoutes);
+    // ponytail: Google only; the other providers avoid motorways in their own ways, add that if one is used live.
+    return google ? withHighwayOption(p, routes, (q) => viaGoogle(q, google, false, true)) : routes;
+  };
   let routes: Route[];
   try {
     try {
@@ -107,6 +113,19 @@ export async function withMotorwayOption(points: LatLng[], routes: Route[], fetc
     return forced && usesMotorway(forced) ? [...routes.slice(0, MAX_OPTIONS - 1), forced] : routes;
   } catch (e) {
     console.error("motorway option failed", e); // the direct routes still answer the trip
+    return routes;
+  }
+}
+
+// The other way round: when every road offered is mainly a motorway (Lahore–Islamabad: three times the M-2), ask once
+// more without motorways, so the national highway (GT Road) is a choice too. It takes the last place.
+export async function withHighwayOption(points: LatLng[], routes: Route[], fetchHighway: (p: LatLng[]) => Promise<Route[]>): Promise<Route[]> {
+  if (points.length !== 2 || !routes.length || !routes.every((r) => mainRoad(r.steps)?.startsWith("M-"))) return routes;
+  try {
+    const [highway] = await fetchHighway(points);
+    return highway && mainRoad(highway.steps)?.startsWith("N-") ? [...routes.slice(0, MAX_OPTIONS - 1), highway] : routes;
+  } catch (e) {
+    console.error("highway option failed", e); // the motorway routes still answer the trip
     return routes;
   }
 }
@@ -189,7 +208,7 @@ export function googleToll(r: Pick<GoogleRoute, "travelAdvisory" | "warnings">):
 
 const FIELDS = "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction.instructions";
 
-async function viaGoogle(points: LatLng[], key: string, tolls: boolean): Promise<Route[]> {
+async function viaGoogle(points: LatLng[], key: string, tolls: boolean, avoidHighways = false): Promise<Route[]> {
   const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
     method: "POST",
     headers: {
@@ -204,7 +223,8 @@ async function viaGoogle(points: LatLng[], key: string, tolls: boolean): Promise
       intermediates: points.slice(1, -1).map(waypoint),
       travelMode: "DRIVE",
       routingPreference: "TRAFFIC_UNAWARE",
-      computeAlternativeRoutes: points.length === 2, // Google allows alternatives only without stops
+      computeAlternativeRoutes: points.length === 2 && !avoidHighways, // Google allows alternatives only without stops
+      ...(avoidHighways && { routeModifiers: { avoidHighways } }), // Google's "highways" are motorways; N-5 stays in
       languageCode: "en",
       units: "METRIC",
     }),

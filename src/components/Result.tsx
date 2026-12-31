@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { VEHICLES, LIMITS, HILL_FUEL_FACTOR, unitOf, FUEL_STALE_DAYS, SEASONAL_PASSES, currencyOf, daysSince, hasLocalData, suggestedRooms } from "@/lib/data.ts";
 import { closedPasses, tripStops } from "@/lib/trip.ts";
 import { groupTolls, tollsIncomplete } from "@/lib/tolls.ts";
@@ -43,7 +43,7 @@ function RoutePicker({ options, pick, setPick, legs }: { legs: number; options: 
           return (
             <button key={`${o.road}-${i}`} role="radio" aria-checked={i === pick} tabIndex={i === pick ? 0 : -1} onClick={() => setPick(i)}
               className="choice text-start rounded-2xl border-[1.5px] border-line-strong bg-raised p-4 flex flex-col gap-1 hover:border-brand">
-              <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-lg font-extrabold"><span>{roadLabel(t, o.road, o.roadName)}</span><span className="tabular">{t.rs(o.result.total)}</span></span>
+              <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-lg font-extrabold"><span>{roadLabel(t, o.road, o.roadName, o.by)}</span><span className="tabular">{t.rs(o.result.total)}</span></span>
               <span className="text-sm text-muted tabular">{[legs === 2 ? r.eachWay(t.duration(o.minutes)) : t.duration(o.minutes), t.km(o.result.km / legs), ...tags].join(t.listSep)}</span>
               {incomplete && <span className="self-start rounded-full bg-saffron-soft px-2.5 py-0.5 text-xs font-semibold text-saffron-ink">{r.incomplete}</span>}
             </button>
@@ -55,7 +55,14 @@ function RoutePicker({ options, pick, setPick, legs }: { legs: number; options: 
 }
 
 function useShare(title: string, text: string) {
-  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  const [copied, setCopied] = useState<{ what: "link" | "text"; ok: boolean } | null>(null);
+  const copy = async (what: "link" | "text", value: string) => {
+    let ok = true;
+    try { await navigator.clipboard.writeText(value); track(`Copy ${what}`); }
+    catch { ok = false; } // no permission, or an in-app browser without a clipboard
+    setCopied({ what, ok });
+    setTimeout(() => setCopied(null), 3000);
+  };
   return {
     copied,
     share: async () => {
@@ -67,12 +74,17 @@ function useShare(title: string, text: string) {
       }
       window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank", "noopener");
     },
-    copy: async () => {
-      try { await navigator.clipboard.writeText(location.href); track("Copy link"); setCopied("yes"); }
-      catch { setCopied("failed"); } // no permission, or an in-app browser without a clipboard
-      setTimeout(() => setCopied(null), 3000);
-    },
+    copy,
   };
+}
+
+// The browser's own print window saves the PDF (PrintSheet is what it prints). The page's title names the file.
+function savePdf(name: string) {
+  track("Download PDF");
+  const title = document.title;
+  document.title = name;
+  window.addEventListener("afterprint", () => { document.title = title; }, { once: true });
+  window.print();
 }
 
 // Different for every trip, priced with the real maths, applied with one tap (Hooked: a variable reward).
@@ -118,21 +130,63 @@ function WaysToSave({ plan, pick, setPick, trip, edit }: { plan: TripPlan; pick:
   );
 }
 
+type Warning = { tone: "warning" | "danger" | "info"; title: string; body: string };
+
 // Winter-closed passes on this road: a warning for the month chosen, or their usual months when none is chosen.
-function PassNotices({ passes, month }: { passes: string[]; month: number | null }) {
-  const t = useT(), r = t.result;
+function passWarning(t: ReturnType<typeof useT>, passes: string[], month: number | null): Warning | null {
+  const r = t.result;
   if (!passes.length) return null;
   const monthName = (m: number) => new Date(2026, m - 1, 1).toLocaleDateString(t.dateLocale, { month: "long" });
   const names = (ids: string[]) => ids.map((id) => t.passes[id as keyof typeof t.passes] ?? id).join(t.listSep);
   const closed = closedPasses(passes, month);
-  if (month != null) return closed.length ? <Notice tone="danger" title={r.closedTitle}>{r.closedBody(names(closed), monthName(month))}</Notice> : null;
+  if (month != null) return closed.length ? { tone: "danger", title: r.closedTitle, body: r.closedBody(names(closed), monthName(month)) } : null;
+  return {
+    tone: "info", title: r.seasonalTitle,
+    body: passes.map((id) => {
+      const open = SEASONAL_PASSES.find((p) => p.id === id)!.openMonths;
+      return r.seasonalBody(names([id]), monthName(open[0]), monthName(open[open.length - 1]));
+    }).join(" "),
+  };
+}
+
+// The trip on paper: hidden on screen, and the only thing printed (globals.css hides the rest of the page).
+function PrintSheet({ title, drive, answers, warnings, rows, option, travellers, credit }: {
+  title: string; drive: string; answers: [string, string, () => void][]; warnings: Warning[]; rows: ReactNode; option: RouteOption; travellers: number; credit: ReactNode;
+}) {
+  const t = useT(), { result, tolls } = option;
   return (
-    <Notice tone="info" title={r.seasonalTitle}>
-      {passes.map((id) => {
-        const open = SEASONAL_PASSES.find((p) => p.id === id)!.openMonths;
-        return r.seasonalBody(names([id]), monthName(open[0]), monthName(open[open.length - 1]));
-      }).join(" ")}
-    </Notice>
+    <div className="print-sheet hidden flex-col gap-5 print:flex">
+      <div>
+        <div className="text-sm text-muted">{t.appName}</div>
+        <h2 className="m-0 text-3xl font-extrabold">{title}</h2>
+        <div className="text-muted">{drive}</div>
+      </div>
+      <div className="flex flex-wrap gap-x-12 gap-y-2">
+        <div><div className="text-sm text-muted">{t.total.estimated}</div><div className="text-3xl font-extrabold">{t.rs(result.total)}</div><div className="text-sm text-muted">{t.total.likely(t.rs(result.range[0]), t.rs(result.range[1]))}</div></div>
+        <div><div className="text-sm text-muted">{t.total.perPerson(travellers)}</div><div className="text-3xl font-extrabold">{t.rs(result.perPerson)}</div></div>
+      </div>
+      {warnings.map((w, i) => <Notice key={i} tone={w.tone} title={w.title}>{w.body}</Notice>)}
+      <div>
+        <h2 className="m-0 text-xl font-extrabold">{t.result.whereMoney}</h2>
+        {rows}
+        {credit}
+      </div>
+      {tolls.items.length > 0 && (
+        <div>
+          <h2 className="m-0 text-xl font-extrabold">{t.result.tollsCounted}</h2>
+          {groupTolls(tolls.items).map(({ item, count, amount }, i) => (
+            <div key={i} className="flex justify-between gap-3 border-b border-line py-1.5">
+              <span>{tollName(t, item)}{count > 1 && ` ${t.result.times(count)}`} <span className="text-xs text-muted">{tollDetail(t, item)}</span></span>
+              <span className="tabular font-bold whitespace-nowrap">{t.rs(amount)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div>
+        <h2 className="m-0 text-xl font-extrabold">{t.result.changeAnswers}</h2>
+        {answers.map(([what, text]) => <div key={what} className="flex justify-between gap-3 border-b border-line py-1.5"><span className="text-muted">{what}</span><span className="font-semibold">{text}</span></div>)}
+      </div>
+    </div>
   );
 }
 
@@ -165,10 +219,11 @@ function FamilySplit({ total, travellers }: { total: number; travellers: number 
 }
 
 // The total stays in sight while the page is scrolled: a change to a slider or a saving shows at once.
-function StickyTotal({ total, perPerson, share }: { total: number; perPerson: number; share: () => void }) {
+// hidden: out of sight but still there, so the space the footer keeps for it does not jump.
+function StickyTotal({ total, perPerson, share, hidden }: { total: number; perPerson: number; share: () => void; hidden: boolean }) {
   const t = useT();
   return (
-    <div data-sticky-total className="on-petrol fixed inset-x-3 bottom-3 z-30 mx-auto flex max-w-[640px] items-center justify-between gap-3 rounded-full bg-brand py-2 ps-6 pe-2 shadow-[0_12px_40px_rgb(6_43_54/0.45)] panel-pop">
+    <div data-sticky-total className={`${hidden ? "invisible " : ""}on-petrol fixed inset-x-3 bottom-3 z-30 mx-auto flex max-w-[640px] items-center justify-between gap-3 rounded-full bg-brand py-2 ps-6 pe-2 shadow-[0_12px_40px_rgb(6_43_54/0.45)] panel-pop`}>
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
         <span className="text-xl font-extrabold text-go sm:text-2xl"><Odometer text={t.rs(total)} /></span>
         <span className="text-sm text-muted tabular">{t.each(t.rs(perPerson))}</span>
@@ -188,6 +243,13 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
   useEffect(() => {
     const seen = new IntersectionObserver(([e]) => setPassed(!e.isIntersecting && e.boundingClientRect.top < 0));
     seen.observe(answer.current!);
+    return () => seen.disconnect();
+  }, []);
+  const ad = useRef<HTMLDivElement>(null);
+  const [adSeen, setAdSeen] = useState(false); // AdSense allows nothing over an ad: the total steps aside for it
+  useEffect(() => {
+    const seen = new IntersectionObserver(([e]) => setAdSeen(e.isIntersecting));
+    seen.observe(ad.current!);
     return () => seen.disconnect();
   }, []);
   const { result, tolls } = option;
@@ -216,9 +278,32 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
   const unknownRoads = tolls.missing.filter((road) => !tolls.noFare.includes(road));
   const ourFuel = result.fuel?.price;
   const fuelStale = result.fuel != null && !result.fuel.average && trip.fuelPrice == null && daysSince(result.fuel.effectiveFrom) > FUEL_STALE_DAYS;
+  const drive = (legs === 2 ? t.map.summary : t.landing.roadLine)(t.km(result.km / legs), t.duration(option.minutes));
+  // What the total leaves out or may have wrong: on the page, in the PDF and in the copied text.
+  const warn = (title: string, body: string): Warning => ({ tone: "warning", title, body });
+  const warnings = [
+    ...(plan.towns ?? []).map((names, i) => names && warn(r.townTitle(plan.places[i]), r.townBody(names[locale]))),
+    tolls.noRoadNames && warn(r.noNamesTitle, r.noNamesBody),
+    unknownRoads.length > 0 && warn(r.missingTitle, r.missingBody(unknownRoads.join(t.listSep))),
+    tolls.noFare.length > 0 && warn(r.missingTitle, r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)),
+    tolls.unknown && warn(r.unknownTollsTitle, r.unknownTollsBody),
+    fuelStale && warn(r.staleFuelTitle, r.staleFuelBody(dateLabel(t, result.fuel!.effectiveFrom))),
+    passWarning(t, option.passes, trip.month),
+  ].filter((w): w is Warning => !!w);
+  const costRows = lines.map((l) => (
+    <CostRow key={l.category} line={l} label={costLabel(t, l, trip, result)} detail={costDetail(t, l, result, trip, tollNames, !tollsIncomplete(tolls))} source={costSource(t, l, result, local, !tollsIncomplete(tolls))} />
+  ));
+  const asText = () => [
+    r.shareTitle, ...answers.map(([what, text]) => `${what}: ${text}`), drive, "",
+    ...lines.map((l) => `${costLabel(t, l, trip, result)}: ${t.rs(l.amount)}`), "",
+    `${t.total.estimated}: ${t.rs(result.total)}`, `${t.total.perPerson(trip.travellers)}: ${t.rs(result.perPerson)}`, "",
+    ...warnings.map((w) => `${w.title}. ${w.body}`), location.href,
+  ].join("\n");
 
   return (
     <>
+      <PrintSheet title={route} drive={drive} answers={answers} warnings={warnings} rows={costRows} option={option} travellers={trip.travellers}
+        credit={fuelLine.trust !== "yours" && <FuelCredit fuel={result.fuel} />} />
       {/* The answer first, with the road it is for. */}
       <div className="on-petrol relative isolate bg-brand">
         <TripSkyline land={land} vehicle={trip.vehicle} />
@@ -236,29 +321,23 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
               <TotalCard total={result.total} range={result.range} perPerson={result.perPerson} travellers={trip.travellers} />
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="lg" icon="share" onClick={share}>{r.share}</Button>
-                <Button size="lg" variant="ghost" icon="link" onClick={copy}><span aria-live="polite">{copied === "yes" ? r.copied : copied ? r.copyFailed : r.copy}</span></Button>
+                <Button size="lg" variant="ghost" icon="download" onClick={() => savePdf(`${r.shareTitle} - ${route}`)}>{r.pdf}</Button>
+                <Button size="lg" variant="ghost" icon="copy" onClick={() => copy("text", asText())}><span aria-live="polite">{copied?.what !== "text" ? r.copyText : copied.ok ? r.textCopied : r.textFailed}</span></Button>
+                <Button size="lg" variant="ghost" icon="link" onClick={() => copy("link", location.href)}><span aria-live="polite">{copied?.what !== "link" ? r.copy : copied.ok ? r.copied : r.copyFailed}</span></Button>
                 <span className="basis-full text-sm text-muted">{r.saved}</span>
               </div>
             </div>
           </div>
           <div className="h-[420px] lg:h-auto lg:min-h-[480px]">
-            <RouteMap places={tripStops(trip)} routes={routeLines} pick={pick} onPick={setPick} label={route} road={roadLabel(t, option.road, option.roadName)}
-              summary={(legs === 2 ? t.map.summary : t.landing.roadLine)(t.km(result.km / legs), t.duration(option.minutes))} />
+            <RouteMap places={tripStops(trip)} routes={routeLines} pick={pick} onPick={setPick} label={route} road={roadLabel(t, option.road, option.roadName, option.by)}
+              summary={drive} />
           </div>
         </div>
       </div>
 
       <div className={`mx-auto flex w-full max-w-[1280px] flex-col gap-10 px-5 pt-8 pb-12 sm:px-8 lg:pt-12`}>
       <div className="flex flex-col gap-3 empty:hidden">
-        {plan.towns?.map((names, i) => names && (
-          <Notice key={i} tone="warning" title={r.townTitle(plan.places[i])}>{r.townBody(names[locale])}</Notice>
-        ))}
-        {tolls.noRoadNames && <Notice tone="warning" title={r.noNamesTitle}>{r.noNamesBody}</Notice>}
-        {unknownRoads.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.missingBody(unknownRoads.join(t.listSep))}</Notice>}
-        {tolls.noFare.length > 0 && <Notice tone="warning" title={r.missingTitle}>{r.noFareBody(tolls.noFare.join(t.listSep), t.vehicles[vehicle.id].name)}</Notice>}
-        {tolls.unknown && <Notice tone="warning" title={r.unknownTollsTitle}>{r.unknownTollsBody}</Notice>}
-        {fuelStale && <Notice tone="warning" title={r.staleFuelTitle}>{r.staleFuelBody(dateLabel(t, result.fuel!.effectiveFrom))}</Notice>}
-        <PassNotices passes={option.passes} month={trip.month} />
+        {warnings.map((w) => <Notice key={w.title + w.body} tone={w.tone} title={w.title}>{w.body}</Notice>)}
       </div>
       {plan.options.length > 1 && <RoutePicker legs={legs} options={plan.options} pick={pick} setPick={setPick} />}
 
@@ -267,9 +346,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
           <h2 className="font-display text-2xl font-extrabold tracking-tight m-0">{r.whereMoney}</h2>
           <BreakdownBar lines={result.lines} />
           <div className="rounded-3xl bg-raised px-5 shadow-card">
-            {lines.map((l) => (
-              <CostRow key={l.category} line={l} label={costLabel(t, l, trip, result)} detail={costDetail(t, l, result, trip, tollNames, !tollsIncomplete(tolls))} source={costSource(t, l, result, local, !tollsIncomplete(tolls))} />
-            ))}
+            {costRows}
           </div>
           <details className="group rounded-3xl bg-raised px-5 shadow-card">
             <Fold title={r.tollsCounted} detail={tolls.items.length ? t.rs(tolls.total) : ""} />
@@ -292,7 +369,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
             {local && <p className="text-xs text-muted">{r.tagNote}</p>}
           </details>
           {/* After the whole answer, clear of anything to tap. */}
-          <div className="pt-4 empty:hidden"><AdSlot at="result" /></div>
+          <div ref={ad} className="pt-4 empty:hidden has-[ins[data-ad-status=unfilled]]:hidden"><AdSlot at="result" /></div>
         </div>
 
         <div className="flex flex-col gap-4">
@@ -339,7 +416,7 @@ export function Result({ plan, option, pick, setPick, trip, edit, editRoute, edi
         </div>
       </div>
       </div>
-      {passed && <StickyTotal total={result.total} perPerson={result.perPerson} share={share} />}
+      {passed && <StickyTotal total={result.total} perPerson={result.perPerson} share={share} hidden={adSeen} />}
     </>
   );
 }

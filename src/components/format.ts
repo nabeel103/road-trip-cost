@@ -28,8 +28,9 @@ export const mileageHint = (t: Dict, trip: Pick<TripInput, "vehicle" | "model" |
 export const stayLabel = (t: Dict, trip: Pick<TripInput, "nights" | "stay">) =>
   trip.nights ? [t.nightsLabel(trip.nights), t.questions.stay.places[trip.stay].name].join(t.listSep) : t.nightsLabel(0);
 export const routeLabel = (t: Dict, trip: TripInput) => [trip.from, ...trip.stops, trip.to].map((p) => p.name).join(t.routeJoin);
-export const roadLabel = (t: Dict, road: string | null, roadName: string | null) =>
-  road ? t.via(road.startsWith("M-") ? road : (t.roads[road] ?? roadName ?? road)) : t.mainRoute;
+// "Via GT Road (N-5)"; by: what sets it apart from another road of that name, "Via M-2 + M-11".
+export const roadLabel = (t: Dict, road: string | null, roadName: string | null, by?: string) =>
+  road ? t.via([road.startsWith("M-") ? road : (t.roads[road] ?? roadName ?? road), by && (t.roads[by] ?? by)].filter(Boolean).join(" + ")) : t.mainRoute;
 
 // km: how long the suggested road is, one way. Two roads can share a name ("via M-2").
 export function savingText(t: Dict, s: Saving, km: number | null): { title: string; detail: string } {

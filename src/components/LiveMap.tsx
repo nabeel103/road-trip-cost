@@ -11,6 +11,7 @@ import { useLocale, useT } from "@/i18n/I18n.tsx";
 import { MAP_ID, loadMaps, markMapsBroken, placeAtPoint } from "./maps";
 
 const DRAW_MS = 1500;
+const SHARP_MS = 4000; // on a slow line the map is shown after this, sharp or not
 
 export type MapEdit = { add: (p: Place) => void; move: (i: number, p: Place) => void; canAdd: boolean };
 // busy: the roads are still being looked up; only the pins stand then.
@@ -23,6 +24,7 @@ export function LiveMap({ places, routes, pick, onPick, edit, label, busy }: Pro
   const t = useT(), locale = useLocale();
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
+  const [sharp, setSharp] = useState(false); // its first picture is complete: shown, and the road drawn, only then
   const [note, setNote] = useState<string | null>(null);
   // The latest callbacks, so the map's listeners (set up once) never call stale ones.
   const live = useRef({ onPick, edit, t, locale });
@@ -37,11 +39,13 @@ export function LiveMap({ places, routes, pick, onPick, edit, label, busy }: Pro
   });
 
   useEffect(() => {
-    let gone = false;
+    let gone = false, timer: ReturnType<typeof setTimeout> | undefined;
     loadMaps(locale).then(() => {
       if (gone || !box.current || !google.maps.marker) return;
+      // No centre or zoom: the fit below sets the first view. Opened anywhere else, the map would stretch that
+      // view's picture over the trip, a blur, until the trip's own had loaded.
       const m = new google.maps.Map(box.current, {
-        mapId: MAP_ID, center: { lat: 30, lng: 70 }, zoom: 5, clickableIcons: false,
+        mapId: MAP_ID, clickableIcons: false,
         gestureHandling: "cooperative", streetViewControl: false, mapTypeControl: false,
       });
       m.addListener("click", (e: google.maps.MapMouseEvent) => {
@@ -50,9 +54,11 @@ export function LiveMap({ places, routes, pick, onPick, edit, label, busy }: Pro
         if (!edit.canAdd) { setNote(t.map.full(LIMITS.stops.max)); return; }
         named.current(e.latLng.lat(), e.latLng.lng(), (p) => live.current.edit?.add(p));
       });
+      google.maps.event.addListenerOnce(m, "tilesloaded", () => setSharp(true));
+      timer = setTimeout(() => setSharp(true), SHARP_MS);
       setMap(m);
     }).catch(markMapsBroken);
-    return () => { gone = true; };
+    return () => { gone = true; clearTimeout(timer); };
     // The map is made once; its language is the page's when it first loads (see maps.ts).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -75,7 +81,7 @@ export function LiveMap({ places, routes, pick, onPick, edit, label, busy }: Pro
   const roadKey = routes.map((r) => [r.length, r[0], r.at(-1)].join()).join(";"), drawn = useRef("");
   const editable = !!edit;
   useEffect(() => {
-    if (!map) return;
+    if (!map || !sharp) return;
     const lines: google.maps.Polyline[] = [], pins: google.maps.marker.AdvancedMarkerElement[] = [];
     let raf = 0;
     // A map Google refused can throw even while it is being taken away, which would take the page down with it.
@@ -128,11 +134,13 @@ export function LiveMap({ places, routes, pick, onPick, edit, label, busy }: Pro
         pins.push(marker);
       });
     }
-  }, [map, places, routes, roadKey, pick, editable]);
+  }, [map, sharp, places, routes, roadKey, pick, editable]);
 
   return (
     <div className="relative h-full w-full">
-      <div ref={box} className="h-full w-full bg-sunken" role="region" aria-label={t.map.aria(label)} />
+      <div className="h-full w-full bg-sunken">
+        <div ref={box} className={`h-full w-full transition-opacity duration-300 ${sharp ? "" : "opacity-0"}`} role="region" aria-label={t.map.aria(label)} />
+      </div>
       {(note || edit) && (
         <p className="pointer-events-none absolute bottom-14 lg:bottom-8 start-3 end-3 m-0 w-fit max-w-[calc(100%-24px)] rounded-full bg-raised px-4 py-2 text-sm font-semibold text-ink shadow-card" aria-live="polite">
           {note ?? (busy ? t.landing.finding : t.map.hint)}

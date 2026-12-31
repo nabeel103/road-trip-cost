@@ -16,7 +16,7 @@ export function LandingForm({ trip, update, start, road, pending, editing, probl
   const t = useT(), d = t.questions.drive;
   const ready = hasPlace(trip.from) && hasPlace(trip.to);
   const note = !ready ? t.landing.pickBoth : pending ? t.landing.finding
-    : road?.km != null ? [roadLabel(t, road.road, null), t.landing.roadLine(t.km(road.km), t.duration(road.minutes!))].join(t.listSep)
+    : road?.km != null ? [roadLabel(t, road.road, null, road.by), t.landing.roadLine(t.km(road.km), t.duration(road.minutes!))].join(t.listSep)
       : editing ? t.landing.editHint : hasLocalData(trip.country) ? t.landing.nextHint : t.landing.nextHintOwn;
 
   return (

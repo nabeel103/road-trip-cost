@@ -29,7 +29,7 @@ export default function RoadScene(props: SceneInput) {
   const { target, shot, vehicle, scenery, route } = props;
   const key = JSON.stringify({ target, shot, vehicle, scenery, route });
   const latest = useRef(key);
-  const live = useRef<{ update: (next: SceneInput) => void; dispose: () => void } | null>(null);
+  const live = useRef<{ update: (next: SceneInput) => void; ready: Promise<void>; dispose: () => void } | null>(null);
 
   useEffect(() => {
     latest.current = key;
@@ -40,10 +40,12 @@ export default function RoadScene(props: SceneInput) {
     let gone = false;
     const cancel = whenIdle(() => {
       if (!hasGraphicsChip()) return;
-      import("./scene").then(({ createScene }) => {
+      // Loading the code and starting it are two separate turns, and the scene builds itself in many more.
+      import("./scene").then((m) => new Promise<typeof m>((r) => setTimeout(() => r(m)))).then(async ({ createScene }) => {
         if (gone || !canvas.current) return;
         live.current = createScene(canvas.current, JSON.parse(latest.current));
-        setShown(true);
+        await live.current.ready;
+        if (!gone) setShown(true);
       }).catch((e) => console.warn("3D road not available", e));
     });
     return () => { gone = true; cancel(); live.current?.dispose(); live.current = null; };

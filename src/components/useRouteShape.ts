@@ -10,8 +10,8 @@ import type { LatLng } from "@/lib/tolls.ts";
 import type { Land } from "@/lib/trip.ts";
 
 const WAIT_MS = 400;
-// km, minutes, road, land: from the server; null on the straight stand-in.
-export type RoadOption = { line: LatLng[]; at: number[]; km: number | null; minutes: number | null; road: string | null; land: Land | null };
+// km, minutes, road, by, land: from the server; null on the straight stand-in.
+export type RoadOption = { line: LatLng[]; at: number[]; km: number | null; minutes: number | null; road: string | null; by?: string; land: Land | null };
 // problem: why no trip can be made between these places, said before the questions are asked.
 export type RouteShape = { options: RoadOption[]; places: Place[]; problem?: ErrorKey; pending?: boolean };
 type Answer = Pick<RouteShape, "options" | "problem">;

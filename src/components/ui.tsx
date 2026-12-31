@@ -44,6 +44,8 @@ const ICONS: Record<string, ReactNode> = {
   minus: <path d="M5 12h14" />,
   alert: <><path d="M12 3l10 18H2L12 3z" /><path d="M12 10v5M12 18h.01" /></>,
   link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
+  download: <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />,
+  copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
 };
 

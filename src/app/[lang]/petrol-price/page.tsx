@@ -1,6 +1,7 @@
 // Today's fuel prices and what 100 km costs in each car. Same data as the calculator (refdata.ts, data.ts).
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AdSlot } from "@/components/AdSlot";
 import { dateLabel, named } from "@/components/format";
 import { PageShell, Paragraph, PlanButton, Table, TextSection } from "@/components/PageShell";
 import { DICTS } from "@/i18n/index.ts";
@@ -35,6 +36,7 @@ export default async function PetrolPrice({ params }: PageProps<"/[lang]/petrol-
     <PageShell lang={lang} path={PATH} title={w.title} intro={w.answer(...figures)} graph={pageGraph(lang, PATH, page, petrol.effectiveFrom)}>
       <Table title={w.tableTitle} note={w.tableNote} cols={[w.cols.car, w.cols.fuel, w.cols.average, w.cols.per100]}
         rows={MODELS.map((m) => [t.models[m.id], t.fuels[m.fuel], t.kmPerL(m.mileage), t.rs(fuelRupees(100, m.mileage, priceOf(ref, m.fuel).price))])} />
+      <AdSlot at="fuel" />
       {w.questions.map(([q, a]) => <TextSection key={q} title={q}><Paragraph>{a}</Paragraph></TextSection>)}
       <TextSection title={t.sources.link}>
         <p className="m-0 text-muted">{named(t, petrol.source)}{t.listSep}{figures[2]}. <a href={petrol.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-brand underline">{t.sources.open}</a></p>

@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { computeTrip, repriceTrip } from "./cost.ts";
 import { computeTolls, groupTolls, motorwayDrives, plazaPasses, roadRefs, type LatLng, type TollResult } from "./tolls.ts";
 import { DEFAULT_TRIP, fromQuery, parsePlace, parseTripInput, toQuery, type TripInput } from "./input.ts";
-import { LAND_POINTS, roadLand, roadOf, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, navigateUrl, movedPlace, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
-import { NoRouteError, RoutingError, bestMotorwayVia, getRoutes, googleToll, withMotorwayOption } from "./routing.ts";
+import { LAND_POINTS, roadLand, roadOf, roadsApart, closedPasses, fuelFactorFor, passesOn, pickedRoad, planTrip, reverseRoute, routeShape, shareQuery, navigateUrl, movedPlace, stopIndexFor, MissingFuelPriceError, type RouteData, type RouteOption } from "./trip.ts";
+import { NoRouteError, RoutingError, bestMotorwayVia, getRoutes, googleToll, withHighwayOption, withMotorwayOption } from "./routing.ts";
 import { exactFirst } from "./places.ts";
 import { worldPrices } from "./worldFuel.ts";
 import { currentPrice, newestPerFuel, todayInPakistan } from "./fuel.ts";
@@ -127,10 +127,17 @@ test("tolls: a long route with no road names is flagged, a short one is not", ()
   assert.equal(computeTolls([], [{ ref: "M-2", km: 200 }], [m2], [], "car").noRoadNames, false);
 });
 
+test("tolls: a long toll road Google names only AH1 is said to be missing, not left out", () => {
+  const steps = [{ ref: "Turn left to merge onto AH1\nToll road", km: 332 }, { ref: "Continue onto Lahore - Islamabad Mtwy/M2\nToll road", km: 26 }];
+  assert.deepEqual(computeTolls([], steps, [m2], [], "car").missing, ["AH1"]);
+  assert.deepEqual(computeTolls([], [{ ref: "Continue onto M2/AH1\nToll road", km: 332 }], [m2], [], "car").missing, []);
+});
+
 test("roadRefs normalises spellings", () => {
   assert.deepEqual(roadRefs("M2;N 5"), ["M-2", "N-5"]);
   assert.deepEqual(roadRefs("Lahore-Islamabad Motorway (M-2)"), ["M-2"]);
   assert.deepEqual(roadRefs(null), []);
+  assert.deepEqual(roadRefs("Turn left onto GT Rd/N-5/AH2\nContinue to follow N-5"), ["N-5"]); // its km count once
 });
 
 const route: RouteData = { km: 376, minutes: 260, line: [], steps: [{ ref: "M-2", km: 340 }, { ref: null, km: 36 }] };
@@ -369,6 +376,34 @@ test("motorway option: asked for only when no route uses a motorway and the deto
   assert.equal(asked, null);
   const failing = async () => { throw new Error("down"); };
   assert.deepEqual(await withMotorwayOption([lahore, murree], [gt], failing), [gt]); // the direct route still answers
+});
+
+test("highway option: asked for only when every road is mainly a motorway", async () => {
+  const lahore: LatLng = [31.4688, 74.2671], islamabad: LatLng = [33.7942, 73.1238];
+  const m2: RouteData = { km: 400, minutes: 307, line: [], steps: [{ ref: "Continue onto M2", km: 350 }] };
+  const gt: RouteData = { km: 326, minutes: 419, line: [], steps: [{ ref: "Turn left onto GT Rd/N-5/AH2", km: 250 }] };
+  let asked = 0;
+  const gives = (r: RouteData) => async () => { asked++; return [r]; };
+  assert.deepEqual(await withHighwayOption([lahore, islamabad], [m2, m2, m2], gives(gt)), [m2, m2, gt]);
+  assert.deepEqual(await withHighwayOption([lahore, islamabad], [m2], gives(m2)), [m2]); // no highway to offer
+  asked = 0;
+  assert.deepEqual(await withHighwayOption([lahore, islamabad], [m2, gt], gives(gt)), [m2, gt]); // already has one
+  assert.deepEqual(await withHighwayOption([lahore, [32.5, 73.5], islamabad], [m2], gives(gt)), [m2]); // stops: no
+  assert.equal(asked, 0);
+  assert.deepEqual(await withHighwayOption([lahore, islamabad], [m2], async () => { throw new Error("down"); }), [m2]);
+});
+
+test("roadsApart: roads with one main road are told apart by what each alone takes", () => {
+  // Google's three roads from Lahore to Dino Valley, shortened.
+  const end = { ref: "Continue onto Islamabad Motorways Link Rd/Srinagar Hwy", km: 23 };
+  const plain = { steps: [{ ref: "Continue onto M2\nToll road", km: 350 }, end] };
+  const east = { steps: [{ ref: "Continue onto Lahore Eastern Bypass/Sialkot - Lahore Mwy/M-11", km: 13 }, { ref: "Take the exit onto Lahore - Islamabad Mtwy/AH1/M2", km: 317 }, end] };
+  const chakwal = { steps: [{ ref: "Continue onto M2\nToll road", km: 264 }, { ref: "Turn left onto Mandra Rd/Mandra-Chakwal Rd\nContinue to follow Mandra-Chakwal Rd", km: 61 }, { ref: "Merge onto GT Rd/N-5/AH2", km: 19 }] };
+  const gt = { steps: [{ ref: "Turn left onto GT Rd/N-5/AH2", km: 250 }] };
+  assert.deepEqual(roadsApart([plain, east, chakwal]), [undefined, "M-11", "Mandra Rd"]);
+  // A road the other one only touches still sets them apart (Lahore–Multan).
+  assert.deepEqual(roadsApart([{ steps: [{ ref: "M-3", km: 228 }, { ref: "N-5", km: 1 }] }, { steps: [{ ref: "M-3", km: 228 }, { ref: "N-5", km: 32 }] }]), [undefined, "N-5"]);
+  assert.deepEqual(roadsApart([plain, gt]), [undefined, undefined]); // the main road says enough
 });
 
 test("store: memory fallback counts, expires and caches JSON", async () => {

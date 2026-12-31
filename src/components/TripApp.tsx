@@ -206,9 +206,10 @@ export default function TripApp({ children }: { children?: ReactNode }) {
         </section>
       )}
 
+      {/* Just under the first screen, clear of the form's buttons. */}
+      {landing && <div className="relative z-10 bg-surface"><div className="mx-auto w-full max-w-[1280px] px-5 pt-12 empty:hidden sm:px-8"><AdSlot at="home" /></div></div>}
       {landing && <About />}
       {landing && children}
-      {landing && <div className="relative z-10 bg-surface"><div className="mx-auto w-full max-w-[1280px] px-5 pb-12 empty:hidden sm:px-8"><AdSlot at="home" /></div></div>}
 
       {/* A shared link on its way to its estimate: the colour the estimate opens on, nothing to look at and lose. */}
       {t.screen === "opening" && (

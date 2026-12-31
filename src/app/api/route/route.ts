@@ -1,11 +1,11 @@
 // Delivery: the roads for the planner map and the background scene, as soon as the traveller has picked From and To.
-// Body: { places: Place[] in driving order, country }. Answers { options: [{ line, at, km, minutes, road, land }] }
+// Body: { places: Place[] in driving order, country }. Answers { options: [{ line, at, km, minutes, road, by, land }] }
 // (see routeShape, roadLand). The planner map draws every option; the 3D scene drives the one picked.
 // The routes are the same cached ones /api/trip asks for (same points, same toll flag), so working out the trip
 // afterwards costs no second routing call.
 import { parsePlace, type ErrorKey } from "@/lib/input.ts";
 import { LIMITS, hasLocalData } from "@/lib/data.ts";
-import { LAND_POINTS, roadLand, roadOf, routeShape } from "@/lib/trip.ts";
+import { LAND_POINTS, roadLand, roadOf, roadsApart, routeShape } from "@/lib/trip.ts";
 import { getRoutes, NoRouteError, RoutingError } from "@/lib/routing.ts";
 import { roadRelief } from "@/lib/elevation.ts";
 import { rateLimiter } from "@/lib/ratelimit.ts";
@@ -31,9 +31,10 @@ export async function POST(request: Request) {
     const routes = await getRoutes(points, !hasLocalData(body.country));
     // Every option, in the order /api/trip prices them, so a road picked on the planner map is the one priced.
     const relief = await roadRelief(routes, LAND_POINTS);
+    const by = roadsApart(routes);
     const options = routes.map((r, i) => {
       const shape = routeShape(r.line, valid);
-      return { ...shape, km: Math.round(r.km), minutes: Math.round(r.minutes), road: roadOf(r), land: roadLand(r.steps, relief[i], shape.at) };
+      return { ...shape, km: Math.round(r.km), minutes: Math.round(r.minutes), road: roadOf(r), by: by[i], land: roadLand(r.steps, relief[i], shape.at) };
     });
     return Response.json({ options });
   } catch (e) {

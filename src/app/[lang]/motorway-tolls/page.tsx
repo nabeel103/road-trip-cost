@@ -1,6 +1,7 @@
 // Motorway toll rates, with the petrol each motorway takes. Same data as the calculator (refdata.ts).
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AdSlot } from "@/components/AdSlot";
 import { dateLabel, named } from "@/components/format";
 import { PageShell, Paragraph, PlanButton, Table, TextSection } from "@/components/PageShell";
 import { DICTS } from "@/i18n/index.ts";
@@ -40,6 +41,7 @@ export default async function MotorwayTolls({ params }: PageProps<"/[lang]/motor
           const cost = motorwayCost(r, ref);
           return [`${named(t, r.name)} (${t.km(r.lengthKm)})`, money(r.fares.car), money(r.fares.wagon), t.rs(cost.fuel), money(cost.total)];
         })} />
+      <AdSlot at="tolls" />
       <TextSection title={t.sources.link}>
         <Paragraph>{t.sources.motorwayBody}</Paragraph>
         <ul className="m-0 list-none p-0">

@@ -6,4 +6,6 @@ export const AD_SLOTS = {
   result: process.env.NEXT_PUBLIC_ADSENSE_SLOT_RESULT,
   home: process.env.NEXT_PUBLIC_ADSENSE_SLOT_HOME,
   sources: process.env.NEXT_PUBLIC_ADSENSE_SLOT_SOURCES,
+  tolls: process.env.NEXT_PUBLIC_ADSENSE_SLOT_TOLLS,
+  fuel: process.env.NEXT_PUBLIC_ADSENSE_SLOT_FUEL,
 };

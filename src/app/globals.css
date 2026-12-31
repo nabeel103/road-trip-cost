@@ -224,6 +224,15 @@ body {
 html[data-opening], html[data-opening] body { background: var(--brand); }
 html[data-opening] body > * { visibility: hidden; }
 
+/* Printing an estimate (Download PDF) prints its sheet and nothing else on the page. */
+@media print {
+  @page { margin: 14mm; }
+  body:has(.print-sheet) { background: #fff; }
+  body:has(.print-sheet) :not(.print-sheet, .print-sheet *, :has(.print-sheet)) { display: none !important; }
+  html:has(.print-sheet) { font-size: 13.5px; } /* a usual trip fits one page */
+  .print-sheet > * > *, .print-sheet > :last-child { break-inside: avoid; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }

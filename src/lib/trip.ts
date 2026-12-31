@@ -1,7 +1,7 @@
 // Use case: turns validated input + fetched routes + reference data into priced route options. Pure.
 import { VEHICLES, HILL_FUEL_FACTOR, SEASONAL_PASSES, PASS_RADIUS_KM, currencyOf, hasLocalData, kmBetween, type Place, type RefData } from "./data.ts";
 import { toQuery, type TripInput } from "./input.ts";
-import { computeTolls, mainRoad, mergeTolls, routeTolls, type LatLng, type RouteStep, type RouteToll, type TollResult } from "./tolls.ts";
+import { ASIAN_HIGHWAY, computeTolls, mainRoad, mergeTolls, roadRefs, routeTolls, type LatLng, type RouteStep, type RouteToll, type TollResult } from "./tolls.ts";
 import { computeTrip, type TripResult } from "./cost.ts";
 import type { Town } from "./places.ts";
 import { resampleLine } from "./polyline.ts";
@@ -12,10 +12,32 @@ import { resampleLine } from "./polyline.ts";
 // towns: for each place in driving order, the town the road was measured to because the place itself has none.
 export type RouteData = { km: number; minutes: number; line: LatLng[]; steps: RouteStep[]; toll?: RouteToll; hillShare?: number; name?: string; towns?: (Town["names"] | null)[] };
 export const roadOf = (r: Pick<RouteData, "steps" | "name">) => r.name || mainRoad(r.steps);
+// Roads that share a main road ("M-2" three times) are told apart by the other road each drives most more of: its
+// number, or its name from the turn text. undefined: the main road says enough, or nothing sets this one apart.
+const APART_KM = 5; // shorter than this is a side street, not a way to go
+export function roadsApart(routes: Pick<RouteData, "steps" | "name">[]): (string | undefined)[] {
+  const main = routes.map(roadOf);
+  const others = routes.map((r) => {
+    const km = new Map<string, number>(), own = mainRoad(r.steps);
+    for (const s of r.steps) {
+      const refs = roadRefs(s.ref), street = s.ref?.match(/\bonto ([^/\n]+)/)?.[1].trim();
+      if (own && refs.includes(own)) continue;
+      for (const x of refs.length ? refs : street && !ASIAN_HIGHWAY.test(street) ? [street] : []) km.set(x, (km.get(x) ?? 0) + s.km);
+    }
+    return km;
+  });
+  return routes.map((_, i) => {
+    const twins = others.filter((_, j) => j !== i && main[j] === main[i]);
+    if (!twins.length) return undefined;
+    return [...others[i]].map(([x, km]) => ({ x, more: km - Math.max(...twins.map((o) => o.get(x) ?? 0)) }))
+      .filter((o) => o.more >= APART_KM).sort((a, b) => b.more - a.more)[0]?.x;
+  });
+}
 export const needsRouteTolls = (input: TripInput) => !hasLocalData(input.country);
 // passes: seasonal mountain passes on the road (SEASONAL_PASSES ids); the result warns for the month chosen.
 // line: the outward road, thinned to MAP_POINTS, so the map draws exactly the road that was priced.
-export type RouteOption = { road: string | null; roadName: string | null; minutes: number; line: LatLng[]; tolls: TollResult; passes: string[]; result: TripResult };
+// by: what sets this road apart from another with the same main road (roadsApart).
+export type RouteOption = { road: string | null; by?: string; roadName: string | null; minutes: number; line: LatLng[]; tolls: TollResult; passes: string[]; result: TripResult };
 // towns: as in RouteData, the same for every road.
 export type TripPlan = { input: TripInput; places: string[]; options: RouteOption[]; towns?: RouteData["towns"] };
 const MAP_POINTS = 400;
@@ -101,7 +123,8 @@ export function planTrip(input: TripInput, routes: RouteData[], ref: RefData, hi
   if (!fuel && input.fuelPrice == null) throw new MissingFuelPriceError(input.fuel);
   const isReturn = input.trip === "return";
 
-  const options = routes.map((r) => {
+  const by = roadsApart(routes);
+  const options = routes.map((r, i) => {
     const toll = (line: LatLng[], steps: RouteStep[]) => computeTolls(line, steps, ref.roads, ref.plazas, vehicle.tollClass);
     // The way back is the same road reversed; tolls are recomputed so one-direction plazas count correctly.
     // Outside the home country our toll data does not apply: the routing provider's estimate is used instead.
@@ -111,6 +134,7 @@ export function planTrip(input: TripInput, routes: RouteData[], ref: RefData, hi
     const road = roadOf(r);
     return {
       road,
+      by: by[i],
       roadName: ref.roads.find((x) => x.ref === road)?.name ?? null,
       minutes: Math.round(r.minutes),
       line: resampleLine(r.line, MAP_POINTS),
