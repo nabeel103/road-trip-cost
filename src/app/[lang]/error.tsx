@@ -4,10 +4,11 @@
 import { useEffect } from "react";
 import { useT } from "@/i18n/I18n.tsx";
 import { Button, Notice } from "@/components/ui";
+import { reportCrash } from "@/components/crash.ts";
 
 export default function Error({ error, retry }: { error: unknown; retry: () => void }) {
   const t = useT();
-  useEffect(() => console.error(error), [error]);
+  useEffect(() => { console.error(error); reportCrash(error); }, [error]);
   return (
     <main className="mx-auto max-w-xl p-6 grid gap-4">
       <Notice tone="danger" title={t.crash.title}>{t.crash.body}</Notice>
